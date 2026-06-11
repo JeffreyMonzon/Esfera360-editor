@@ -44,6 +44,14 @@ button {
   -webkit-tap-highlight-color: transparent;
 }
 
+button:not(:disabled),
+[role="button"]:not([aria-disabled="true"]),
+a[href],
+select:not(:disabled),
+summary {
+  cursor: pointer;
+}
+
 .editor360-hotspot {
   width: 46px;
   height: 46px;

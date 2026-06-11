@@ -393,7 +393,7 @@ export function ModalManager() {
     <div className="space-y-2">
       {modalList.length === 0 && (
         <p className="text-center text-xs text-slate-500 py-2">
-          No hay modales. Crea uno para usarlo en tus acciones.
+          No hay modales creados todavia. Crea uno para reutilizarlo en hotspots y acciones.
         </p>
       )}
       {modalList.map((m) => (
@@ -402,10 +402,10 @@ export function ModalManager() {
             <p className="truncate text-xs font-medium text-slate-200">{m.name}</p>
             <p className="text-[10px] text-slate-500">{m.blocks.length} bloques · ID: {m.id.slice(-6)}</p>
           </div>
-          <button type="button" onClick={() => setEditingId(m.id)} className="rounded p-1 hover:bg-white/10 text-slate-400">
+          <button type="button" onClick={() => setEditingId(m.id)} className="rounded p-1 hover:bg-white/10 text-slate-400" title="Editar modal">
             <Edit2 className="h-3.5 w-3.5" />
           </button>
-          <button type="button" onClick={() => removeModal(m.id)} className="rounded p-1 hover:bg-red-500/30 text-slate-500 hover:text-red-400">
+          <button type="button" onClick={() => removeModal(m.id)} className="rounded p-1 hover:bg-red-500/30 text-slate-500 hover:text-red-400" title="Eliminar modal">
             <Trash2 className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -413,7 +413,7 @@ export function ModalManager() {
       <button
         type="button"
         onClick={startCreate}
-        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/15 px-3 py-2 text-xs text-slate-400 hover:border-sky-500/50 hover:text-sky-300 transition-colors"
+        className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-white/15 px-3 py-2 text-xs text-slate-400 transition-colors hover:border-sky-500/50 hover:text-sky-300"
       >
         <Plus className="h-3.5 w-3.5" />
         Crear nuevo modal

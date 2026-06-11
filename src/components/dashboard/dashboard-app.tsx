@@ -24,27 +24,26 @@ export function DashboardApp({ user }: DashboardAppProps) {
 
   return (
     <div className="flex min-h-dvh flex-col bg-[linear-gradient(180deg,#f8fafc,#f3f6fb_55%,#eef2f7)]">
-      {/* Header */}
-      <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.94))] px-6 py-3 backdrop-blur-2xl">
-        <span className="font-bold tracking-tight text-slate-900">Esfera360</span>
+      <header className="sticky top-0 z-10 flex items-center gap-3 border-b border-slate-200 bg-[linear-gradient(180deg,rgba(255,255,255,0.98),rgba(248,250,252,0.94))] px-4 py-3 backdrop-blur-2xl">
+        <div>
+          <span className="font-bold tracking-tight text-slate-900">Esfera360</span>
+          <p className="text-xs text-slate-500">Panel de proyectos</p>
+        </div>
         <Badge variant="muted">Basic</Badge>
         <div className="ml-auto flex items-center gap-3">
           <span className="hidden text-sm text-slate-500 sm:block">{user.email}</span>
-          <Button
-            variant="ghost"
-            size="icon"
-            title="Cerrar sesión"
-            onClick={handleSignOut}
-          >
+          <Button variant="ghost" size="icon" title="Cerrar sesion" onClick={handleSignOut}>
             <LogOut className="h-4 w-4" />
           </Button>
         </div>
       </header>
 
-      {/* Main */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-6 py-8">
-        <div className="flex items-center justify-between">
-          <h1 className="text-xl font-semibold text-slate-800">Mis proyectos</h1>
+        <div className="flex items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl font-semibold text-slate-800">Mis proyectos</h1>
+            <p className="mt-1 text-sm text-slate-500">Abre un recorrido existente o crea uno nuevo para seguir editando.</p>
+          </div>
           <Button onClick={() => setShowNewProject(true)}>
             <Plus className="h-4 w-4" />
             Nuevo proyecto
@@ -61,8 +60,10 @@ export function DashboardApp({ user }: DashboardAppProps) {
               <FolderOpen className="h-7 w-7 text-slate-400" />
             </div>
             <div>
-              <p className="font-semibold text-slate-700">No tenés proyectos todavía</p>
-              <p className="mt-1 text-sm text-slate-400">Creá tu primer recorrido virtual 360°</p>
+              <p className="font-semibold text-slate-700">Todavia no hay proyectos creados</p>
+              <p className="mt-1 text-sm text-slate-400">
+                Crea tu primer recorrido virtual para empezar a cargar escenas y publicar mas adelante.
+              </p>
             </div>
             <Button onClick={() => setShowNewProject(true)}>
               <Plus className="h-4 w-4" />
@@ -72,21 +73,14 @@ export function DashboardApp({ user }: DashboardAppProps) {
         ) : (
           <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
             {projects.map((project) => (
-              <ProjectCard
-                key={project.id}
-                project={project}
-                onDelete={deleteProject}
-              />
+              <ProjectCard key={project.id} project={project} onDelete={deleteProject} />
             ))}
           </div>
         )}
       </main>
 
       {showNewProject && (
-        <NewProjectDialog
-          onClose={() => setShowNewProject(false)}
-          onCreate={(name) => createProject(name)}
-        />
+        <NewProjectDialog onClose={() => setShowNewProject(false)} onCreate={(name) => createProject(name)} />
       )}
     </div>
   );

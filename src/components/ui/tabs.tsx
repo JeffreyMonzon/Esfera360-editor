@@ -14,7 +14,7 @@ export function Tabs<T extends string>({ value, onChange, items }: TabsProps<T>)
           key={item.value}
           onClick={() => onChange(item.value)}
           className={cn(
-            "rounded-xl px-3 py-1.5 text-xs font-semibold transition",
+            "cursor-pointer rounded-xl px-3 py-1.5 text-xs font-semibold transition",
             item.value === value
               ? "bg-[linear-gradient(180deg,rgba(125,211,252,0.95),rgba(56,189,248,0.86))] text-slate-950 shadow-[0_10px_25px_rgba(56,189,248,0.24)]"
               : "text-slate-300 hover:bg-white/[0.08]"
