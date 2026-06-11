@@ -1,8 +1,20 @@
 import { useState } from "react";
 import {
-  Eye, EyeOff, Lock, LockOpen, ChevronDown, ChevronRight,
-  Shapes, MapPin, Type, Copy, Trash2, ArrowUp, ArrowDown,
-  GripVertical, Image,
+  Eye,
+  EyeOff,
+  Lock,
+  LockOpen,
+  ChevronDown,
+  ChevronRight,
+  Shapes,
+  MapPin,
+  Type,
+  Copy,
+  Trash2,
+  ArrowUp,
+  ArrowDown,
+  GripVertical,
+  Image,
 } from "lucide-react";
 import type { Hotspot, PolygonHotspot, Scene } from "@/types/domain";
 import { useEditorStore } from "@/store/editor-store";
@@ -25,7 +37,7 @@ const HOTSPOT_ICONS: Record<string, React.ElementType> = {
 };
 
 function typeLabel(h: Hotspot | PolygonHotspot): string {
-  if (h.type === "polygon") return (h as PolygonHotspot).shape === "polyline" ? "Línea" : "Polígono";
+  if (h.type === "polygon") return (h as PolygonHotspot).shape === "polyline" ? "Linea" : "Poligono";
   if (h.type === "point") return "Hotspot";
   if (h.type === "text") return "Texto";
   return "Imagen";
@@ -47,7 +59,6 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
   const removeHotspot = useEditorStore((s) => s.removeHotspot);
   const duplicatePolygon = useEditorStore((s) => s.duplicatePolygon);
   const setElementZIndex = useEditorStore((s) => s.setElementZIndex);
-  //const reorderSceneElements = useEditorStore((s) => s.reorderSceneElements);
 
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
@@ -59,7 +70,7 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
       id: p.id,
       kind: "polygon" as const,
       name: p.name,
-      subtype: p.shape === "polyline" ? "Línea" : "Polígono",
+      subtype: p.shape === "polyline" ? "Linea" : "Poligono",
       visible: p.visible,
       locked: p.locked,
       zIndex: p.zIndex ?? 0,
@@ -87,17 +98,19 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
   function toggleVisible(row: LayerRow) {
     if (row.kind === "polygon") {
       updatePolygon(row.id, { visible: !row.visible }, { history: false });
-    } else {
-      updateHotspot(row.id, { visible: !row.visible }, { history: false });
+      return;
     }
+
+    updateHotspot(row.id, { visible: !row.visible }, { history: false });
   }
 
   function toggleLock(row: LayerRow) {
     if (row.kind === "polygon") {
       updatePolygon(row.id, { locked: !row.locked }, { history: false });
-    } else {
-      updateHotspot(row.id, { locked: !row.locked }, { history: false });
+      return;
     }
+
+    updateHotspot(row.id, { locked: !row.locked }, { history: false });
   }
 
   function handleDelete(row: LayerRow) {
@@ -126,9 +139,8 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
   if (allRows.length === 0) {
     return (
       <div className="rounded-lg border border-white/8 bg-slate-950/40 px-3 py-4 text-center text-xs text-slate-500">
-        No hay elementos en esta escena.
-        <br />
-        Usa las herramientas de arriba para agregar polígonos o hotspots.
+        <p className="font-medium text-slate-300">No hay elementos en esta escena.</p>
+        <p className="mt-1">Usa las herramientas de arriba para agregar poligonos o hotspots.</p>
       </div>
     );
   }
@@ -136,28 +148,33 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
   const renderGroup = (title: string, rows: LayerRow[], key: string) => {
     if (rows.length === 0) return null;
     const collapsed = collapsedGroups[key];
+
     return (
       <div key={key} className="mb-1">
         <button
           type="button"
-          className="flex w-full items-center gap-1.5 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-slate-500 hover:text-slate-300"
+          className="flex w-full cursor-pointer items-center gap-1.5 px-1 py-0.5 text-[10px] font-semibold uppercase tracking-widest text-slate-500 hover:text-slate-300"
           onClick={() => toggleGroup(key)}
         >
           {collapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
           {title} <span className="ml-auto font-normal normal-case text-slate-600">{rows.length}</span>
         </button>
+
         {!collapsed && (
           <div className="space-y-0.5">
             {rows.map((row) => {
-              const Icon = HOTSPOT_ICONS[row.kind === "polygon" ? "polygon" : (hotspots[row.id] as Hotspot | undefined)?.type ?? "point"] ?? Shapes;
-              const isSelected = row.id === selectedId && ((row.kind === "polygon" && selectedType === "polygon") || (row.kind === "hotspot" && selectedType === "hotspot"));
+              const Icon =
+                HOTSPOT_ICONS[row.kind === "polygon" ? "polygon" : (hotspots[row.id] as Hotspot | undefined)?.type ?? "point"] ?? Shapes;
+              const isSelected =
+                row.id === selectedId &&
+                ((row.kind === "polygon" && selectedType === "polygon") ||
+                  (row.kind === "hotspot" && selectedType === "hotspot"));
+
               return (
                 <div
                   key={row.id}
                   className={`group flex cursor-pointer items-center gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors ${
-                    isSelected
-                      ? "bg-sky-500/20 text-sky-200"
-                      : "text-slate-300 hover:bg-white/6"
+                    isSelected ? "bg-sky-500/20 text-sky-200" : "text-slate-300 hover:bg-white/6"
                   } ${!row.visible ? "opacity-40" : ""}`}
                   onClick={() => onSelect(row.id, row.kind)}
                 >
@@ -166,50 +183,63 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
                   <span className="min-w-0 flex-1 truncate leading-none">{row.name}</span>
                   <span className="hidden text-[10px] text-slate-600 group-hover:block">{row.subtype}</span>
 
-                  {/* Action buttons — visible on hover */}
                   <div className="ml-auto hidden items-center gap-0.5 group-hover:flex">
                     <button
                       type="button"
-                      className="rounded p-0.5 hover:bg-white/10"
+                      className="cursor-pointer rounded p-0.5 hover:bg-white/10"
                       title="Subir capa"
-                      onClick={(e) => { e.stopPropagation(); moveUp(row, rows); }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        moveUp(row, rows);
+                      }}
                     >
                       <ArrowUp className="h-2.5 w-2.5" />
                     </button>
                     <button
                       type="button"
-                      className="rounded p-0.5 hover:bg-white/10"
+                      className="cursor-pointer rounded p-0.5 hover:bg-white/10"
                       title="Bajar capa"
-                      onClick={(e) => { e.stopPropagation(); moveDown(row, rows); }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        moveDown(row, rows);
+                      }}
                     >
                       <ArrowDown className="h-2.5 w-2.5" />
                     </button>
                     {row.kind === "polygon" && (
                       <button
                         type="button"
-                        className="rounded p-0.5 hover:bg-white/10"
+                        className="cursor-pointer rounded p-0.5 hover:bg-white/10"
                         title="Duplicar"
-                        onClick={(e) => { e.stopPropagation(); handleDuplicate(row); }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleDuplicate(row);
+                        }}
                       >
                         <Copy className="h-2.5 w-2.5" />
                       </button>
                     )}
                     <button
                       type="button"
-                      className="rounded p-0.5 hover:bg-red-500/30 hover:text-red-400"
+                      className="cursor-pointer rounded p-0.5 hover:bg-red-500/30 hover:text-red-400"
                       title="Eliminar"
-                      onClick={(e) => { e.stopPropagation(); handleDelete(row); }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleDelete(row);
+                      }}
                     >
                       <Trash2 className="h-2.5 w-2.5" />
                     </button>
                   </div>
 
-                  {/* Visibility + Lock — always visible on right */}
                   <div className="flex items-center gap-0.5 group-hover:hidden">
                     <button
                       type="button"
-                      className="rounded p-0.5 hover:bg-white/10"
-                      onClick={(e) => { e.stopPropagation(); toggleVisible(row); }}
+                      className="cursor-pointer rounded p-0.5 hover:bg-white/10"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleVisible(row);
+                      }}
                       title={row.visible ? "Ocultar" : "Mostrar"}
                     >
                       {row.visible ? (
@@ -220,8 +250,11 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
                     </button>
                     <button
                       type="button"
-                      className="rounded p-0.5 hover:bg-white/10"
-                      onClick={(e) => { e.stopPropagation(); toggleLock(row); }}
+                      className="cursor-pointer rounded p-0.5 hover:bg-white/10"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleLock(row);
+                      }}
                       title={row.locked ? "Desbloquear" : "Bloquear"}
                     >
                       {row.locked ? (
@@ -242,9 +275,8 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
 
   return (
     <div className="space-y-0.5">
-      {renderGroup("Polígonos", polyRows, "polygons")}
+      {renderGroup("Poligonos", polyRows, "polygons")}
       {renderGroup("Hotspots", hotspotRows, "hotspots")}
     </div>
   );
 }
-

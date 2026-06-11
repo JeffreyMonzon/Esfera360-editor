@@ -14,7 +14,7 @@ function formatRelativeDate(dateString: string) {
   if (diffMin < 60) return `Hace ${diffMin} min`;
   if (diffHours < 24) return `Hace ${diffHours}h`;
   if (diffDays === 1) return "Ayer";
-  if (diffDays < 7) return `Hace ${diffDays} días`;
+  if (diffDays < 7) return `Hace ${diffDays} dias`;
   if (diffDays < 30) return `Hace ${Math.floor(diffDays / 7)} sem`;
   return date.toLocaleDateString("es", { day: "numeric", month: "short" });
 }
@@ -47,7 +47,6 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
       className="group relative cursor-pointer rounded-2xl border border-slate-200 bg-white shadow-[0_8px_24px_rgba(148,163,184,0.10)] transition hover:-translate-y-0.5 hover:shadow-[0_16px_32px_rgba(148,163,184,0.18)]"
       onClick={openEditor}
     >
-      {/* Cover */}
       <div className="relative aspect-video overflow-hidden rounded-t-2xl bg-[linear-gradient(135deg,#e2e8f0,#cbd5e1)]">
         {project.cover_url ? (
           <img
@@ -57,7 +56,7 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
           />
         ) : (
           <div className="flex h-full items-center justify-center">
-            <span className="text-3xl font-bold text-slate-300/70 select-none">360°</span>
+            <span className="select-none text-3xl font-bold text-slate-300/70">360</span>
           </div>
         )}
         <div className="absolute inset-0 flex items-center justify-center bg-slate-900/0 opacity-0 transition group-hover:bg-slate-900/25 group-hover:opacity-100">
@@ -68,7 +67,6 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
         </div>
       </div>
 
-      {/* Info */}
       <div className="p-4">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -80,12 +78,12 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
               {project.is_published ? "Publicado" : "Borrador"}
             </Badge>
 
-            {/* Menú de opciones */}
             <div className="relative" onClick={(e) => e.stopPropagation()}>
               <button
                 type="button"
-                className="flex h-6 w-6 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
                 onClick={() => setMenuOpen((v) => !v)}
+                title="Abrir opciones"
               >
                 <MoreHorizontal className="h-4 w-4" />
               </button>
@@ -95,15 +93,14 @@ export function ProjectCard({ project, onDelete }: ProjectCardProps) {
                   <div className="absolute right-0 top-7 z-20 min-w-[140px] rounded-xl border border-slate-200 bg-white py-1 shadow-[0_12px_24px_rgba(148,163,184,0.2)]">
                     <button
                       type="button"
-                      className={`flex w-full items-center gap-2 px-3 py-1.5 text-sm transition ${
-                        confirmDelete
-                          ? "bg-rose-50 font-semibold text-rose-600"
-                          : "text-slate-600 hover:bg-slate-50"
+                      className={`flex w-full cursor-pointer items-center gap-2 px-3 py-1.5 text-sm transition ${
+                        confirmDelete ? "bg-rose-50 font-semibold text-rose-600" : "text-slate-600 hover:bg-slate-50"
                       }`}
                       onClick={handleDeleteClick}
+                      title={confirmDelete ? "Confirmar eliminacion" : "Eliminar proyecto"}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
-                      {confirmDelete ? "¿Confirmar?" : "Eliminar"}
+                      {confirmDelete ? "Confirmar" : "Eliminar"}
                     </button>
                   </div>
                 </>

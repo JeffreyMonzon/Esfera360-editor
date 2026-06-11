@@ -18,6 +18,7 @@ export function NewProjectDialog({ onClose, onCreate }: NewProjectDialogProps) {
     if (!name.trim()) return;
     setError("");
     setLoading(true);
+
     try {
       const project = await onCreate(name.trim());
       window.location.href = `/?sp=${project.id}`;
@@ -40,8 +41,9 @@ export function NewProjectDialog({ onClose, onCreate }: NewProjectDialogProps) {
           <h2 className="font-semibold text-slate-800">Nuevo proyecto</h2>
           <button
             type="button"
-            className="flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100"
             onClick={onClose}
+            title="Cerrar"
           >
             <X className="h-4 w-4" />
           </button>
@@ -54,17 +56,20 @@ export function NewProjectDialog({ onClose, onCreate }: NewProjectDialogProps) {
               type="text"
               autoFocus
               required
-              placeholder="Ej: Hotel Las Palmas – Recorrido 360"
+              placeholder="Ej: Hotel Las Palmas - Recorrido 360"
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
           </div>
 
-          {error && (
-            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600">
-              {error}
+          {error ? (
+            <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-medium text-rose-600">{error}</p>
+          ) : null}
+          {loading && !error ? (
+            <p className="rounded-lg bg-sky-50 px-3 py-2 text-xs font-medium text-sky-700">
+              Creando proyecto y abriendo el editor...
             </p>
-          )}
+          ) : null}
 
           <div className="mt-1 flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose} disabled={loading}>

@@ -848,6 +848,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
             className="rounded-full border border-white/10 bg-white/8 p-2 text-slate-200 transition hover:bg-white/14"
             onClick={onHide}
             aria-label="Ocultar inspector"
+            title="Ocultar inspector"
           >
             <X className="h-4 w-4" />
           </button>
@@ -885,6 +886,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
               <p className="text-xs text-slate-400">
                 Selecciona un elemento del visor para editarlo. En panorama puedes arrastrar puntos y textos directo en la vista.
               </p>
+              {!activeScene ? <p className="text-xs text-slate-500">Carga una escena en la biblioteca para activar herramientas y capas.</p> : null}
             </>
           )}
         </CardContent>

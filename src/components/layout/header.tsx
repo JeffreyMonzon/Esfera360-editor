@@ -51,6 +51,7 @@ export function Header() {
   const [editorUrl, setEditorUrl] = useState("");
   const [publishedUrl, setPublishedUrl] = useState("");
   const [statusMessage, setStatusMessage] = useState("");
+  const [statusTone, setStatusTone] = useState<"success" | "error" | "info">("info");
   const projectName = useEditorStore((state) => state.project.name);
   const activeTab = useEditorStore((state) => state.activeTab);
   const editorMode = useEditorStore((state) => state.editorMode);
@@ -88,12 +89,15 @@ export function Header() {
     anchor.download = `${safeName || "proyecto-360"}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
+    setStatusTone("success");
+    setStatusMessage("Exportacion lista. Se descargo el JSON del proyecto.");
   };
 
   const publishProject = async () => {
     try {
       setIsPublishing(true);
       setStatusMessage("");
+      setStatusTone("info");
       saveProjectSnapshot();
       const result = await publishCurrentTour();
       setPublishedUrl(result.publicUrl);
@@ -106,13 +110,15 @@ export function Header() {
       }
 
       const copyResult = await copyTextSafely(result.publicUrl);
+      setStatusTone(copyResult.ok ? "success" : "info");
       setStatusMessage(
         copyResult.ok
           ? "Tour publicado y link copiado."
           : "Tour publicado. Usa el boton Copiar link si el navegador no permitio copiarlo solo."
       );
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "No se pudo publicar el recorrido.");
+      setStatusTone("error");
+      setStatusMessage(error instanceof Error ? error.message : "No se pudo publicar el recorrido.");
     } finally {
       setIsPublishing(false);
     }
@@ -122,6 +128,7 @@ export function Header() {
     try {
       setIsSavingCloud(true);
       setStatusMessage("");
+      setStatusTone("info");
       saveProjectSnapshot();
       const result = await saveProjectToCloud();
       setEditorUrl(result.editorUrl);
@@ -137,13 +144,15 @@ export function Header() {
       }
 
       const copyResult = await copyTextSafely(result.editorUrl);
+      setStatusTone(copyResult.ok ? "success" : "info");
       setStatusMessage(
         copyResult.ok
           ? "Proyecto guardado y link del editor copiado."
           : "Proyecto guardado. Usa el boton Copiar editor si el navegador no permitio copiarlo solo."
       );
     } catch (error) {
-      window.alert(error instanceof Error ? error.message : "No se pudo guardar el proyecto en la nube.");
+      setStatusTone("error");
+      setStatusMessage(error instanceof Error ? error.message : "No se pudo guardar el proyecto en la nube.");
     } finally {
       setIsSavingCloud(false);
     }
@@ -182,6 +191,7 @@ export function Header() {
             variant="secondary"
             onClick={async () => {
               const copyResult = await copyTextSafely(editorUrl);
+              setStatusTone(copyResult.ok ? "success" : "error");
               setStatusMessage(copyResult.ok ? "Link del editor copiado." : "No se pudo copiar. Intenta otra vez con la pestaña enfocada.");
             }}
           >
@@ -194,6 +204,7 @@ export function Header() {
             variant="secondary"
             onClick={async () => {
               const copyResult = await copyTextSafely(publishedUrl);
+              setStatusTone(copyResult.ok ? "success" : "error");
               setStatusMessage(copyResult.ok ? "Link del tour copiado." : "No se pudo copiar. Intenta otra vez con la pestaña enfocada.");
             }}
           >
@@ -208,7 +219,15 @@ export function Header() {
       </div>
       {statusMessage ? (
         <div className="absolute inset-x-0 bottom-0 translate-y-full px-4 pt-2">
-          <div className="ml-auto w-fit rounded-full border border-slate-200 bg-white/96 px-3 py-1 text-xs font-medium text-slate-600 shadow-[0_10px_24px_rgba(148,163,184,0.12)]">
+          <div
+            className={`ml-auto w-fit rounded-full px-3 py-1 text-xs font-medium shadow-[0_10px_24px_rgba(148,163,184,0.12)] ${
+              statusTone === "error"
+                ? "border border-rose-200 bg-rose-50/96 text-rose-700"
+                : statusTone === "success"
+                  ? "border border-emerald-200 bg-emerald-50/96 text-emerald-700"
+                  : "border border-slate-200 bg-white/96 text-slate-600"
+            }`}
+          >
             {statusMessage}
           </div>
         </div>
