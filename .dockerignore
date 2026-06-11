@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+.gitignore
+.vscode
+.vercel
+.env.local
+.env.local.backup
+npm-debug.log
