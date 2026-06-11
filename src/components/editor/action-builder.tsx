@@ -266,7 +266,7 @@ function ActionRow({
                     className="w-full rounded border border-white/10 bg-slate-900 px-2 py-1 text-xs text-slate-100 outline-none focus:border-sky-500"
                     min={min}
                     max={max}
-                    value={(action as Record<string, number>)[key] ?? 0}
+                    value={(action as unknown as Record<string, number>)[key] ?? 0}
                     onChange={(e) => onChange({ [key]: parseFloat(e.target.value) })}
                   />
                 </div>

@@ -182,8 +182,8 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   const project = useEditorStore((state) => state.project);
   const allScenes = useEditorStore((state) => state.scenes);
   const modals = useEditorStore((state) => state.modals);
-  const setProjectName = useEditorStore((state) => state.setProjectName);
-  const setActiveTab = useEditorStore((state) => state.setActiveTab);
+  //const setProjectName = useEditorStore((state) => state.setProjectName);
+  //const setActiveTab = useEditorStore((state) => state.setActiveTab);
   const updateScene = (patch: Partial<typeof activeScene>) => {
     if (!activeScene) return;
     useEditorStore.setState((state) => ({

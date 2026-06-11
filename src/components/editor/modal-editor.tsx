@@ -337,10 +337,18 @@ export function ModalManager() {
     setEditingId(null);
   }
 
-  function handleCreate(form: ModalContent) {
-    addModal({ name: form.name, title: form.title, width: form.width, overlayOpacity: form.overlayOpacity, blocks: form.blocks, showCloseButton: true });
-    setCreating(false);
-  }
+  function handleCreate(form: Partial<ModalContent>) {
+  addModal({
+    name: form.name ?? "Nuevo modal",
+    title: form.title ?? "",
+    width: form.width ?? 560,
+    overlayOpacity: form.overlayOpacity ?? 0.6,
+    blocks: form.blocks ?? [],
+    showCloseButton: true,
+  });
+
+  setCreating(false);
+}
 
   function handleSave(id: string, patch: Partial<ModalContent>) {
     updateModal(id, patch);

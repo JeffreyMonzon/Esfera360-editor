@@ -47,7 +47,7 @@ export function LayerPanel({ scene, selectedId, selectedType, onSelect }: LayerP
   const removeHotspot = useEditorStore((s) => s.removeHotspot);
   const duplicatePolygon = useEditorStore((s) => s.duplicatePolygon);
   const setElementZIndex = useEditorStore((s) => s.setElementZIndex);
-  const reorderSceneElements = useEditorStore((s) => s.reorderSceneElements);
+  //const reorderSceneElements = useEditorStore((s) => s.reorderSceneElements);
 
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
 
