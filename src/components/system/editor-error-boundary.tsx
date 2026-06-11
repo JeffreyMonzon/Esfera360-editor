@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { clearLocalSceneAssets, EDITOR_PERSIST_KEY } from "@/lib/local-scene-storage";
 
 interface EditorErrorBoundaryProps {
   children: ReactNode;
@@ -8,8 +9,6 @@ interface EditorErrorBoundaryState {
   hasError: boolean;
   message: string;
 }
-
-const PERSIST_KEY = "editor360.project.v4";
 
 export class EditorErrorBoundary extends Component<EditorErrorBoundaryProps, EditorErrorBoundaryState> {
   state: EditorErrorBoundaryState = {
@@ -33,12 +32,17 @@ export class EditorErrorBoundary extends Component<EditorErrorBoundaryProps, Edi
   };
 
   private resetLocalData = () => {
-    try {
-      window.localStorage.removeItem(PERSIST_KEY);
-    } catch (error) {
-      console.error("No se pudo limpiar el storage local", error);
-    }
-    window.location.reload();
+    Promise.resolve()
+      .then(async () => {
+        window.localStorage.removeItem(EDITOR_PERSIST_KEY);
+        await clearLocalSceneAssets();
+      })
+      .catch((error) => {
+        console.error("No se pudo limpiar el storage local", error);
+      })
+      .finally(() => {
+        window.location.reload();
+      });
   };
 
   render() {

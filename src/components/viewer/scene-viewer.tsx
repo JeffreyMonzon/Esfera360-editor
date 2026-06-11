@@ -84,6 +84,7 @@ export function SceneViewer() {
   const scenes = useEditorStore((state) => state.scenes);
   const connections = useEditorStore((state) => state.connections);
   const project = useEditorStore((state) => state.project);
+  const localAssetsReady = useEditorStore((state) => state.localAssetsReady);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Preload all scene images into browser cache for instant transitions
@@ -495,6 +496,14 @@ export function SceneViewer() {
     return (
       <div className="flex h-full items-center justify-center rounded-xl border border-slate-200 bg-white/92 text-slate-500 shadow-[0_18px_40px_rgba(148,163,184,0.14)]">
         Carga una escena para empezar.
+      </div>
+    );
+  }
+
+  if (activeScene.localAssetId && !localAssetsReady) {
+    return (
+      <div className="flex h-full items-center justify-center rounded-xl border border-slate-200 bg-white/92 text-slate-500 shadow-[0_18px_40px_rgba(148,163,184,0.14)]">
+        Restaurando escena local...
       </div>
     );
   }

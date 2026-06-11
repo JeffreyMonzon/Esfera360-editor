@@ -207,6 +207,7 @@ export interface Scene {
   height: number;
   imageUrl: string;
   thumbnailUrl: string;
+  localAssetId?: string;
   createdAt: string;
   updatedAt: string;
   camera: CameraState;

@@ -22,6 +22,7 @@ import type {
   TextHotspot,
 } from "@/types/domain";
 import { inferSceneType } from "@/lib/scene-type";
+import { deleteSceneAsset, EDITOR_PERSIST_KEY, getSceneAsset, saveSceneAsset } from "@/lib/local-scene-storage";
 import type { CloudProjectPayload, PublishedTourPayload } from "@/lib/published-tour";
 import { nowIso, uid } from "@/lib/utils";
 
@@ -114,6 +115,7 @@ export interface EditorStore {
   clipboardItem: ClipboardItem | null;
   historyPast: HistorySnapshot[];
   historyFuture: HistorySnapshot[];
+  localAssetsReady: boolean;
 
   setProjectName: (name: string) => void;
   setActiveTab: (tab: EditorTab) => void;
@@ -424,6 +426,7 @@ const HISTORY_LIMIT = 80;
 
 function isPersistableScene(scene: Scene | undefined) {
   if (!scene) return false;
+  if (scene.localAssetId) return true;
   return !scene.imageUrl.startsWith("blob:") && !scene.thumbnailUrl.startsWith("blob:");
 }
 
@@ -575,6 +578,7 @@ export const useEditorStore = create<EditorStore>()(
       clipboardItem: null,
       historyPast: [],
       historyFuture: [],
+      localAssetsReady: false,
 
       setProjectName: (name) =>
         set((state) => ({
@@ -651,15 +655,81 @@ export const useEditorStore = create<EditorStore>()(
           };
         }),
       bootstrapSceneLibrary: async () => {
-        return;
+        set({ localAssetsReady: false });
+        const localScenes = Object.entries(get().scenes).filter(([, scene]) => {
+          if (!scene.localAssetId) return false;
+          return (
+            !scene.imageUrl ||
+            !scene.thumbnailUrl ||
+            scene.imageUrl.startsWith("blob:") ||
+            scene.thumbnailUrl.startsWith("blob:")
+          );
+        });
+
+        if (!localScenes.length) {
+          set({ localAssetsReady: true });
+          return;
+        }
+
+        const objectUrlCache = new Map<string, string>();
+
+        await Promise.all(
+          localScenes.map(async ([sceneId, scene]) => {
+            const assetId = scene.localAssetId;
+            if (!assetId || objectUrlCache.has(assetId)) return;
+
+            try {
+              const blob = await getSceneAsset(assetId);
+              if (!blob) return;
+              objectUrlCache.set(assetId, URL.createObjectURL(blob));
+            } catch (error) {
+              console.error(`No se pudo rehidratar la escena local ${sceneId}.`, error);
+            }
+          })
+        );
+
+        if (!objectUrlCache.size) {
+          set({ localAssetsReady: true });
+          return;
+        }
+
+        set((state) => {
+          let changed = false;
+          const nextScenes = { ...state.scenes };
+
+          for (const [sceneId, scene] of Object.entries(state.scenes)) {
+            if (!scene.localAssetId) continue;
+            const restoredUrl = objectUrlCache.get(scene.localAssetId);
+            if (!restoredUrl) continue;
+
+            nextScenes[sceneId] = {
+              ...scene,
+              imageUrl: restoredUrl,
+              thumbnailUrl: restoredUrl,
+            };
+            changed = true;
+          }
+
+          return changed ? { scenes: nextScenes, localAssetsReady: true } : { localAssetsReady: true };
+        });
       },
 
       addSceneFromFile: async (file, type) => {
         pushHistory();
+        const nextLocalAssetId = uid("asset");
         const meta = await readImageMeta(file);
         const now = nowIso();
         const sceneId = uid("scene");
         const sceneName = file.name.replace(/\.[^/.]+$/, "");
+        let localAssetId: string | undefined;
+
+        try {
+          await saveSceneAsset(nextLocalAssetId, file);
+          localAssetId = nextLocalAssetId;
+        } catch (error) {
+          console.error(`No se pudo persistir localmente la escena ${sceneName}.`, error);
+        }
+
         const scene: Scene = {
           id: sceneId,
           name: sceneName,
@@ -668,6 +738,7 @@ export const useEditorStore = create<EditorStore>()(
           height: meta.height,
           imageUrl: meta.imageUrl,
           thumbnailUrl: meta.imageUrl,
+          localAssetId,
           createdAt: now,
           updatedAt: now,
           camera: { ...defaultCamera },
@@ -686,6 +757,7 @@ export const useEditorStore = create<EditorStore>()(
           activeSceneId: sceneId,
           selection: { type: "scene", id: sceneId },
           activeTab: "scenes",
+          localAssetsReady: true,
         }));
       },
 
@@ -813,6 +885,13 @@ export const useEditorStore = create<EditorStore>()(
         const nextSceneOverlays = { ...state.sceneOverlays };
         const removed = nextScenes[sceneId];
         if (!removed) return;
+        const orphanedLocalAssetId =
+          removed.localAssetId &&
+          !Object.values(state.scenes).some(
+            (scene) => scene.id !== sceneId && scene.localAssetId === removed.localAssetId
+          )
+            ? removed.localAssetId
+            : null;
         removed.polygonIds.forEach((polygonId) => {
           delete nextPolygons[polygonId];
         });
@@ -845,6 +924,12 @@ export const useEditorStore = create<EditorStore>()(
             updatedAt: nowIso(),
           },
         });
+
+        if (orphanedLocalAssetId) {
+          void deleteSceneAsset(orphanedLocalAssetId).catch((error) => {
+            console.error(`No se pudo limpiar el asset local ${orphanedLocalAssetId}.`, error);
+          });
+        }
       },
 
       moveScene: (sceneId, direction) => {
@@ -1716,7 +1801,7 @@ export const useEditorStore = create<EditorStore>()(
       },
     })},
     {
-      name: "editor360.project.v5",
+      name: EDITOR_PERSIST_KEY,
       version: 5,
       storage: createJSONStorage(() => localStorage),
       migrate: (persistedState) => sanitizePersistedState(persistedState as Partial<PersistedEditorState>),
