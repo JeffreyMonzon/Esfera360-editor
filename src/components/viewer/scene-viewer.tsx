@@ -9,6 +9,7 @@ import type { PointHotspot } from "@/types/domain";
 import { yawPitchToNormalized, type PanoramaViewState } from "@/lib/panorama";
 
 export function SceneViewer() {
+  const viewerWrapRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panoramaFrameRef = useRef<HTMLDivElement | null>(null);
   const aerialFrameRef = useRef<HTMLDivElement | null>(null);
@@ -468,7 +469,7 @@ export function SceneViewer() {
   }, []);
 
   const toggleFullscreen = async () => {
-    const target = panoramaFrameRef.current?.parentElement;
+    const target = viewerWrapRef.current;
     if (!target) return;
     if (document.fullscreenElement) {
       await document.exitFullscreen();
@@ -499,7 +500,11 @@ export function SceneViewer() {
   }
 
   return (
-    <div className="relative h-full min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_18px_40px_rgba(148,163,184,0.16)]" data-viewer-wrap>
+    <div
+      ref={viewerWrapRef}
+      className="relative h-full min-h-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-[0_18px_40px_rgba(148,163,184,0.16)]"
+      data-viewer-wrap
+    >
       <div className="absolute inset-x-0 top-0 z-40 flex items-center gap-3 border-b border-slate-200 bg-white/92 px-3 py-2 backdrop-blur">
         <div className="flex min-w-0 shrink-0 items-center gap-2 pr-1">
           <span className="max-w-44 truncate text-sm font-semibold text-slate-800">{activeScene.name}</span>
@@ -649,7 +654,9 @@ export function SceneViewer() {
       </div>
 
       {activeScene.type === "panorama360" ? (
-        <div ref={panoramaFrameRef} className="absolute inset-0 overflow-hidden">
+        // Keep panorama on its own keyed branch so React fully unmounts it
+        // before rendering the aerial DOM that Pannellum must not touch.
+        <div key="panorama-view" ref={panoramaFrameRef} className="absolute inset-0 overflow-hidden">
           <div ref={containerRef} className="absolute inset-0" />
           {coverUrl && (
             <div
@@ -668,6 +675,7 @@ export function SceneViewer() {
         </div>
       ) : (
         <div
+          key="aerial-view"
           ref={aerialFrameRef}
           className="absolute inset-0 overflow-hidden"
           onMouseDown={onAerialMouseDown}
