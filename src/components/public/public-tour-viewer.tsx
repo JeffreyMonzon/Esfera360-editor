@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LoaderCircle, Orbit } from "lucide-react";
 import { PanoramaOverlayLayer } from "@/components/viewer/panorama-overlay-layer";
 import { PolygonLayer } from "@/components/viewer/polygon-layer";
-import type { CameraState, Hotspot, PointHotspot, PolygonHotspot, Project, Scene, SceneConnection } from "@/types/domain";
+import type { ActionConfig, CameraState, Hotspot, PointHotspot, PolygonHotspot, Project, Scene, SceneConnection } from "@/types/domain";
+import { buildWhatsAppUrl, getEnabledActions, getTargetSceneIdFromActions, normalizeActionUrl } from "@/lib/action-runtime";
 import { yawPitchToNormalized, type PanoramaViewState } from "@/lib/panorama";
 
 interface PublicTourViewerProps {
@@ -37,15 +38,6 @@ function warmImage(url: string) {
     image.onerror = () => resolve();
     image.src = url;
   });
-}
-
-function getTargetSceneIdFromActions(
-  item: Pick<PointHotspot | PolygonHotspot, "actionConfig" | "metadata">
-) {
-  return (
-    item.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
-    String(item.metadata?.targetSceneId || "")
-  );
 }
 
 export function PublicTourViewer({
@@ -390,18 +382,77 @@ export function PublicTourViewer({
     [connections, requestSceneChange, scenes]
   );
 
+  const openExternalAction = useCallback((url: string, target: "_blank" | "_self" = "_blank") => {
+    if (target === "_self") {
+      window.location.assign(url);
+      return;
+    }
+
+    window.open(url, target, "noopener,noreferrer");
+  }, []);
+
+  const executeActions = useCallback(
+    (
+      actions: ActionConfig[],
+      options: {
+        fallbackTargetSceneId?: string;
+        sourceId?: string;
+      } = {}
+    ) => {
+      const enabledActions = getEnabledActions(actions);
+      let handledOpenScene = false;
+
+      for (const action of enabledActions) {
+        switch (action.type) {
+          case "openScene":
+            if (!handledOpenScene && action.targetSceneId && scenes[action.targetSceneId]) {
+              handledOpenScene = true;
+              openSceneFromTarget(action.targetSceneId, options.sourceId);
+            }
+            break;
+          case "openUrl": {
+            const normalizedUrl = normalizeActionUrl(action.url);
+            if (normalizedUrl) {
+              openExternalAction(normalizedUrl, action.urlTarget ?? "_blank");
+            }
+            break;
+          }
+          case "openWhatsApp": {
+            const whatsappUrl = buildWhatsAppUrl(action.phone, action.message);
+            if (whatsappUrl) {
+              openExternalAction(whatsappUrl, "_blank");
+            }
+            break;
+          }
+          default:
+            break;
+        }
+      }
+
+      if (!handledOpenScene && options.fallbackTargetSceneId && scenes[options.fallbackTargetSceneId]) {
+        openSceneFromTarget(options.fallbackTargetSceneId, options.sourceId);
+      }
+    },
+    [openExternalAction, openSceneFromTarget, scenes]
+  );
+
   const handleHotspotActivate = useCallback(
     (hotspot: PointHotspot) => {
-      openSceneFromTarget(getTargetSceneIdFromActions(hotspot), hotspot.id);
+      executeActions(hotspot.actionConfig, {
+        fallbackTargetSceneId: getTargetSceneIdFromActions(hotspot),
+        sourceId: hotspot.id,
+      });
     },
-    [openSceneFromTarget]
+    [executeActions]
   );
 
   const handlePolygonActivate = useCallback(
     (polygon: PolygonHotspot) => {
-      openSceneFromTarget(getTargetSceneIdFromActions(polygon));
+      executeActions(polygon.actionConfig, {
+        fallbackTargetSceneId: getTargetSceneIdFromActions(polygon),
+      });
     },
-    [openSceneFromTarget]
+    [executeActions]
   );
 
   const showNavBar = project?.showNavBar !== false && panoramaScenes.length > 1;

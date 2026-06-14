@@ -7,10 +7,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import type { ActionConfig, Hotspot, LotStatus, PolygonHotspot } from "@/types/domain";
+import type { ActionConfig, Hotspot, LotStatus, PointHotspot, PolygonHotspot } from "@/types/domain";
 import { LayerPanel } from "@/components/editor/layer-panel";
 import { ActionBuilder } from "@/components/editor/action-builder";
 import { ModalManager } from "@/components/editor/modal-editor";
+import { uid } from "@/lib/utils";
 
 function SliderInput({ label, value, min, max, step, onChange }: {
   label: string; value: number; min: number; max: number; step: number;
@@ -127,6 +128,49 @@ function safeColor(value: string | undefined, fallback: string) {
   if (value === "transparent") return "transparent";
   if (value.startsWith("#") || value.startsWith("rgb(") || value.startsWith("rgba(")) return value;
   return fallback;
+}
+
+function syncOpenSceneAction(
+  actions: ActionConfig[],
+  targetScene: { id: string; name: string } | null
+): ActionConfig[] {
+  const nextActions = [...actions];
+  const openSceneIndex = nextActions.findIndex((action) => action.type === "openScene");
+
+  if (!targetScene) {
+    if (openSceneIndex === -1) return nextActions;
+
+    const currentAction = nextActions[openSceneIndex];
+    nextActions[openSceneIndex] = {
+      ...currentAction,
+      targetSceneId: "",
+      label: currentAction.label || "Ir a escena",
+    };
+    return nextActions;
+  }
+
+  if (openSceneIndex === -1) {
+    return [
+      {
+        id: uid("action"),
+        type: "openScene" as const,
+        enabled: true,
+        label: `Abrir ${targetScene.name}`,
+        targetSceneId: targetScene.id,
+      },
+      ...nextActions,
+    ];
+  }
+
+  const currentAction = nextActions[openSceneIndex];
+  nextActions[openSceneIndex] = {
+    ...currentAction,
+    enabled: true,
+    targetSceneId: targetScene.id,
+    label: currentAction.label || `Abrir ${targetScene.name}`,
+  };
+
+  return nextActions;
 }
 
 export function RightPanel({ onHide }: { onHide?: () => void }) {
@@ -527,17 +571,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         strokeWidth: Number(watchedPolygonValues.strokeWidth),
         glowOpacity: Number(watchedPolygonValues.glowOpacity),
       },
-      actionConfig: targetScene
-        ? [
-            {
-              id: selectedPolygon.actionConfig[0]?.id || "action-link",
-              type: "openScene",
-              enabled: true,
-              label: `Abrir ${targetScene.name}`,
-              targetSceneId: targetScene.id,
-            },
-          ]
-        : [],
+      actionConfig: syncOpenSceneAction(selectedPolygon.actionConfig, targetScene ?? null),
       metadata: {
         ...selectedPolygon.metadata,
         pathMode: watchedPolygonValues.pathMode,
@@ -577,19 +611,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     if (!selectedHotspot || selectedHotspot.type !== "point") return;
 
     const targetScene = scenes[watchedPointHotspotValues.targetSceneId];
-    const nextActionConfig = targetScene
-      ? [
-          {
-            id: selectedHotspot.actionConfig[0]?.id || "action-link",
-            type: "openScene" as const,
-            enabled: true,
-            label: `Abrir ${targetScene.name}`,
-            targetSceneId: targetScene.id,
-          },
-        ]
-      : selectedHotspot.actionConfig;
+    const nextActionConfig = syncOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null);
 
-    const nextPatch: Partial<Hotspot> = {
+    const nextPatch: Partial<PointHotspot> = {
       name: watchedPointHotspotValues.name,
       tooltip: watchedPointHotspotValues.tooltip,
       icon: watchedPointHotspotValues.icon,
@@ -712,17 +736,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         status: values.status,
         targetSceneId: values.targetSceneId,
       },
-      actionConfig: targetScene
-        ? [
-            {
-              id: selectedPolygon.actionConfig[0]?.id || "action-link",
-              type: "openScene",
-              enabled: true,
-              label: `Abrir ${targetScene.name}`,
-              targetSceneId: targetScene.id,
-            },
-          ]
-        : [],
+      actionConfig: syncOpenSceneAction(selectedPolygon.actionConfig, targetScene ?? null),
     } as Partial<PolygonHotspot>);
   };
 
@@ -781,17 +795,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       opacity: Number(values.opacity),
       glow: Number(values.glow),
       glowColor: values.glowColor,
-      actionConfig: targetScene
-        ? [
-            {
-              id: selectedHotspot.actionConfig[0]?.id || "action-link",
-              type: "openScene",
-              enabled: true,
-              label: `Abrir ${targetScene.name}`,
-              targetSceneId: targetScene.id,
-            },
-          ]
-        : selectedHotspot.actionConfig,
+      actionConfig: syncOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null),
       metadata: {
         ...selectedHotspot.metadata,
         targetSceneId: values.targetSceneId,
