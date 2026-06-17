@@ -123,6 +123,15 @@ const hotspotIconOptions = [
   { value: "dot", label: "Punto" },
 ];
 
+function toFiniteNumberOrNull(value: unknown) {
+  const numericValue = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(numericValue) ? numericValue : null;
+}
+
+function hasOnlyFiniteNumbers(values: Array<unknown>) {
+  return values.every((value) => toFiniteNumberOrNull(value) !== null);
+}
+
 function safeColor(value: string | undefined, fallback: string) {
   if (!value) return fallback;
   if (value === "transparent") return "transparent";
@@ -222,6 +231,20 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     if (!selectedHotspot || selectedHotspot.type !== "point") return null;
     return connections.find((connection) => connection.hotspotId === selectedHotspot.id) || null;
   }, [connections, selectedHotspot]);
+  const selectedPointTargetSceneId = useMemo(() => {
+    if (!selectedHotspot || selectedHotspot.type !== "point") return "";
+    return (
+      selectedHotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
+      String(selectedHotspot.metadata?.targetSceneId || "")
+    );
+  }, [selectedHotspot]);
+  const selectedPointTargetMissing = useMemo(() => {
+    if (!selectedHotspot || selectedHotspot.type !== "point") return false;
+    return (
+      selectedHotspot.metadata?.navigationIssue === "missing-target" ||
+      (!!selectedPointTargetSceneId && !scenes[selectedPointTargetSceneId])
+    );
+  }, [scenes, selectedHotspot, selectedPointTargetSceneId]);
 
   const project = useEditorStore((state) => state.project);
   const allScenes = useEditorStore((state) => state.scenes);
@@ -425,19 +448,8 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         targetPitch: 0,
         targetFov: 75,
       });
-      return;
     }
-
-    const currentTarget = watchLink("targetSceneId");
-    if (!currentTarget || !destinationOptions.some((scene) => scene.id === currentTarget)) {
-      const fallbackScene = destinationOptions[0];
-      setLinkValue("targetSceneId", fallbackScene.id);
-      setLinkValue("targetYaw", fallbackScene.camera.yaw);
-      setLinkValue("targetPitch", fallbackScene.camera.pitch);
-      setLinkValue("targetFov", fallbackScene.camera.fov);
-      setPointHotspotValue("targetSceneId", fallbackScene.id);
-    }
-  }, [destinationOptions, resetLink, setLinkValue, setPointHotspotValue, watchLink]);
+  }, [destinationOptions, resetLink]);
 
   const watchedLinkTargetSceneId = watchLink("targetSceneId");
   useEffect(() => {
@@ -557,6 +569,12 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   useEffect(() => {
     if (!selectedPolygon) return;
+    if (!hasOnlyFiniteNumbers([watchedPolygonValues.opacity, watchedPolygonValues.strokeWidth, watchedPolygonValues.glowOpacity])) return;
+
+    const opacity = toFiniteNumberOrNull(watchedPolygonValues.opacity);
+    const strokeWidth = toFiniteNumberOrNull(watchedPolygonValues.strokeWidth);
+    const glowOpacity = toFiniteNumberOrNull(watchedPolygonValues.glowOpacity);
+    if (opacity === null || strokeWidth === null || glowOpacity === null) return;
 
     const targetScene = scenes[watchedPolygonValues.targetSceneId];
     const nextPatch: Partial<PolygonHotspot> = {
@@ -567,9 +585,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         ...selectedPolygon.style,
         strokeColor: watchedPolygonValues.strokeColor,
         fillColor: watchedPolygonValues.fillColor,
-        opacity: Number(watchedPolygonValues.opacity),
-        strokeWidth: Number(watchedPolygonValues.strokeWidth),
-        glowOpacity: Number(watchedPolygonValues.glowOpacity),
+        opacity,
+        strokeWidth,
+        glowOpacity,
       },
       actionConfig: syncOpenSceneAction(selectedPolygon.actionConfig, targetScene ?? null),
       metadata: {
@@ -609,6 +627,38 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   useEffect(() => {
     if (!selectedHotspot || selectedHotspot.type !== "point") return;
+    if (
+      !hasOnlyFiniteNumbers([
+        watchedPointHotspotValues.backgroundOpacity,
+        watchedPointHotspotValues.size,
+        watchedPointHotspotValues.opacity,
+        watchedPointHotspotValues.glow,
+        watchedPointHotspotValues.targetYaw,
+        watchedPointHotspotValues.targetPitch,
+        watchedPointHotspotValues.targetFov,
+      ])
+    ) {
+      return;
+    }
+
+    const backgroundOpacity = toFiniteNumberOrNull(watchedPointHotspotValues.backgroundOpacity);
+    const size = toFiniteNumberOrNull(watchedPointHotspotValues.size);
+    const opacity = toFiniteNumberOrNull(watchedPointHotspotValues.opacity);
+    const glow = toFiniteNumberOrNull(watchedPointHotspotValues.glow);
+    const targetYaw = toFiniteNumberOrNull(watchedPointHotspotValues.targetYaw);
+    const targetPitch = toFiniteNumberOrNull(watchedPointHotspotValues.targetPitch);
+    const targetFov = toFiniteNumberOrNull(watchedPointHotspotValues.targetFov);
+    if (
+      backgroundOpacity === null ||
+      size === null ||
+      opacity === null ||
+      glow === null ||
+      targetYaw === null ||
+      targetPitch === null ||
+      targetFov === null
+    ) {
+      return;
+    }
 
     const targetScene = scenes[watchedPointHotspotValues.targetSceneId];
     const nextActionConfig = syncOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null);
@@ -620,10 +670,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       color: watchedPointHotspotValues.color,
       borderColor: watchedPointHotspotValues.borderColor,
       backgroundColor: watchedPointHotspotValues.backgroundColor,
-      backgroundOpacity: Number(watchedPointHotspotValues.backgroundOpacity),
-      size: Number(watchedPointHotspotValues.size),
-      opacity: Number(watchedPointHotspotValues.opacity),
-      glow: Number(watchedPointHotspotValues.glow),
+      backgroundOpacity,
+      size,
+      opacity,
+      glow,
       glowColor: watchedPointHotspotValues.glowColor,
       actionConfig: nextActionConfig,
       metadata: {
@@ -652,11 +702,11 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
     const destinationCameraUnchanged =
       (selectedHotspotConnection?.destinationCamera?.yaw ?? scenes[watchedPointHotspotValues.targetSceneId]?.camera.yaw ?? 0) ===
-        Number(watchedPointHotspotValues.targetYaw) &&
+        targetYaw &&
       (selectedHotspotConnection?.destinationCamera?.pitch ?? scenes[watchedPointHotspotValues.targetSceneId]?.camera.pitch ?? 0) ===
-        Number(watchedPointHotspotValues.targetPitch) &&
+        targetPitch &&
       (selectedHotspotConnection?.destinationCamera?.fov ?? scenes[watchedPointHotspotValues.targetSceneId]?.camera.fov ?? 75) ===
-        Number(watchedPointHotspotValues.targetFov);
+        targetFov;
 
     if (unchanged && destinationCameraUnchanged) return;
 
@@ -669,9 +719,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     setHotspotDestinationCamera(
       selectedHotspot.id,
       {
-        yaw: Number(watchedPointHotspotValues.targetYaw),
-        pitch: Number(watchedPointHotspotValues.targetPitch),
-        fov: Number(watchedPointHotspotValues.targetFov),
+        yaw: targetYaw,
+        pitch: targetPitch,
+        fov: targetFov,
       },
       { history: false }
     );
@@ -679,18 +729,36 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   useEffect(() => {
     if (!selectedHotspot || selectedHotspot.type !== "text") return;
+    if (
+      !hasOnlyFiniteNumbers([
+        watchedTextHotspotValues.backgroundOpacity,
+        watchedTextHotspotValues.fontSize,
+        watchedTextHotspotValues.fontWeight,
+        watchedTextHotspotValues.opacity,
+        watchedTextHotspotValues.glow,
+      ])
+    ) {
+      return;
+    }
+
+    const backgroundOpacity = toFiniteNumberOrNull(watchedTextHotspotValues.backgroundOpacity);
+    const fontSize = toFiniteNumberOrNull(watchedTextHotspotValues.fontSize);
+    const fontWeight = toFiniteNumberOrNull(watchedTextHotspotValues.fontWeight);
+    const opacity = toFiniteNumberOrNull(watchedTextHotspotValues.opacity);
+    const glow = toFiniteNumberOrNull(watchedTextHotspotValues.glow);
+    if (backgroundOpacity === null || fontSize === null || fontWeight === null || opacity === null || glow === null) return;
 
     const nextPatch: Partial<Hotspot> = {
       name: watchedTextHotspotValues.name,
       text: watchedTextHotspotValues.text,
       color: watchedTextHotspotValues.color,
       backgroundColor: watchedTextHotspotValues.backgroundColor,
-      backgroundOpacity: Number(watchedTextHotspotValues.backgroundOpacity),
-      fontSize: Number(watchedTextHotspotValues.fontSize),
+      backgroundOpacity,
+      fontSize,
       fontFamily: watchedTextHotspotValues.fontFamily,
-      fontWeight: Number(watchedTextHotspotValues.fontWeight),
-      opacity: Number(watchedTextHotspotValues.opacity),
-      glow: Number(watchedTextHotspotValues.glow),
+      fontWeight,
+      opacity,
+      glow,
     };
 
     const unchanged =
@@ -717,6 +785,11 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   const onSavePolygon = (values: PolygonFormValues) => {
     if (!selectedPolygon) return;
+    const opacity = toFiniteNumberOrNull(values.opacity);
+    const strokeWidth = toFiniteNumberOrNull(values.strokeWidth);
+    const glowOpacity = toFiniteNumberOrNull(values.glowOpacity);
+    if (opacity === null || strokeWidth === null || glowOpacity === null) return;
+
     const targetScene = scenes[values.targetSceneId];
     updatePolygon(selectedPolygon.id, {
       name: values.name,
@@ -726,9 +799,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         ...selectedPolygon.style,
         strokeColor: values.strokeColor,
         fillColor: values.fillColor,
-        opacity: Number(values.opacity),
-        strokeWidth: Number(values.strokeWidth),
-        glowOpacity: Number(values.glowOpacity),
+        opacity,
+        strokeWidth,
+        glowOpacity,
       },
       metadata: {
         ...selectedPolygon.metadata,
@@ -742,6 +815,24 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   const onCreateLink = (values: LinkFormValues) => {
     if (!activeScene || activeScene.type !== "panorama360") return;
+    const backgroundOpacity = toFiniteNumberOrNull(values.backgroundOpacity);
+    const size = toFiniteNumberOrNull(values.size);
+    const opacity = toFiniteNumberOrNull(values.opacity);
+    const glow = toFiniteNumberOrNull(values.glow);
+    const targetYaw = toFiniteNumberOrNull(values.targetYaw);
+    const targetPitch = toFiniteNumberOrNull(values.targetPitch);
+    const targetFov = toFiniteNumberOrNull(values.targetFov);
+    if (
+      backgroundOpacity === null ||
+      size === null ||
+      opacity === null ||
+      glow === null ||
+      targetYaw === null ||
+      targetPitch === null ||
+      targetFov === null
+    ) {
+      return;
+    }
 
     startHotspotPlacement({
       name: values.name || "Nuevo enlace",
@@ -751,37 +842,62 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       color: values.color,
       borderColor: values.borderColor,
       backgroundColor: values.backgroundColor,
-      backgroundOpacity: Number(values.backgroundOpacity),
-      size: Number(values.size),
-      opacity: Number(values.opacity),
-      glow: Number(values.glow),
+      backgroundOpacity,
+      size,
+      opacity,
+      glow,
       glowColor: values.glowColor,
       destinationCamera: {
-        yaw: Number(values.targetYaw),
-        pitch: Number(values.targetPitch),
-        fov: Number(values.targetFov),
+        yaw: targetYaw,
+        pitch: targetPitch,
+        fov: targetFov,
       },
     });
   };
 
   const onCreateText = (values: TextPlacementFormValues) => {
     if (!activeScene || activeScene.type !== "panorama360") return;
+    const backgroundOpacity = toFiniteNumberOrNull(values.backgroundOpacity);
+    const fontSize = toFiniteNumberOrNull(values.fontSize);
+    const fontWeight = toFiniteNumberOrNull(values.fontWeight);
+    const opacity = toFiniteNumberOrNull(values.opacity);
+    const glow = toFiniteNumberOrNull(values.glow);
+    if (backgroundOpacity === null || fontSize === null || fontWeight === null || opacity === null || glow === null) return;
 
     startTextPlacement({
       text: values.text,
       color: values.color,
       backgroundColor: values.backgroundColor,
-      backgroundOpacity: Number(values.backgroundOpacity),
-      fontSize: Number(values.fontSize),
+      backgroundOpacity,
+      fontSize,
       fontFamily: values.fontFamily,
-      fontWeight: Number(values.fontWeight),
-      opacity: Number(values.opacity),
-      glow: Number(values.glow),
+      fontWeight,
+      opacity,
+      glow,
     });
   };
 
   const onSavePointHotspot = (values: PointHotspotFormValues) => {
     if (!selectedHotspot || selectedHotspot.type !== "point") return;
+    const backgroundOpacity = toFiniteNumberOrNull(values.backgroundOpacity);
+    const size = toFiniteNumberOrNull(values.size);
+    const opacity = toFiniteNumberOrNull(values.opacity);
+    const glow = toFiniteNumberOrNull(values.glow);
+    const targetYaw = toFiniteNumberOrNull(values.targetYaw);
+    const targetPitch = toFiniteNumberOrNull(values.targetPitch);
+    const targetFov = toFiniteNumberOrNull(values.targetFov);
+    if (
+      backgroundOpacity === null ||
+      size === null ||
+      opacity === null ||
+      glow === null ||
+      targetYaw === null ||
+      targetPitch === null ||
+      targetFov === null
+    ) {
+      return;
+    }
+
     const targetScene = scenes[values.targetSceneId];
     updateHotspot(selectedHotspot.id, {
       name: values.name,
@@ -790,10 +906,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       color: values.color,
       borderColor: values.borderColor,
       backgroundColor: values.backgroundColor,
-      backgroundOpacity: Number(values.backgroundOpacity),
-      size: Number(values.size),
-      opacity: Number(values.opacity),
-      glow: Number(values.glow),
+      backgroundOpacity,
+      size,
+      opacity,
+      glow,
       glowColor: values.glowColor,
       actionConfig: syncOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null),
       metadata: {
@@ -804,9 +920,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     setHotspotDestinationCamera(
       selectedHotspot.id,
       {
-        yaw: Number(values.targetYaw),
-        pitch: Number(values.targetPitch),
-        fov: Number(values.targetFov),
+        yaw: targetYaw,
+        pitch: targetPitch,
+        fov: targetFov,
       },
       { history: false }
     );
@@ -814,17 +930,24 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   const onSaveTextHotspot = (values: TextHotspotFormValues) => {
     if (!selectedHotspot || selectedHotspot.type !== "text") return;
+    const backgroundOpacity = toFiniteNumberOrNull(values.backgroundOpacity);
+    const fontSize = toFiniteNumberOrNull(values.fontSize);
+    const fontWeight = toFiniteNumberOrNull(values.fontWeight);
+    const opacity = toFiniteNumberOrNull(values.opacity);
+    const glow = toFiniteNumberOrNull(values.glow);
+    if (backgroundOpacity === null || fontSize === null || fontWeight === null || opacity === null || glow === null) return;
+
     updateHotspot(selectedHotspot.id, {
       name: values.name,
       text: values.text,
       color: values.color,
       backgroundColor: values.backgroundColor,
-      backgroundOpacity: Number(values.backgroundOpacity),
-      fontSize: Number(values.fontSize),
+      backgroundOpacity,
+      fontSize,
       fontFamily: values.fontFamily,
-      fontWeight: Number(values.fontWeight),
-      opacity: Number(values.opacity),
-      glow: Number(values.glow),
+      fontWeight,
+      opacity,
+      glow,
     } as Partial<Hotspot>);
   };
 
@@ -880,7 +1003,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
               </p>
               {selectedHotspot.type === "point" && (
                 <p className="text-xs text-slate-400">
-                  Destino: {String(selectedHotspot.metadata?.targetSceneId || "Sin destino")}
+                  Destino: {selectedPointTargetMissing ? "Escena destino no encontrada" : String(selectedPointTargetSceneId || "Sin destino")}
                 </p>
               )}
             </>
@@ -1045,6 +1168,11 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
                   onClick={() => {
                     if (!activeScene) return;
                     const values = watchLink();
+                    const targetYaw = toFiniteNumberOrNull(values.targetYaw);
+                    const targetPitch = toFiniteNumberOrNull(values.targetPitch);
+                    const targetFov = toFiniteNumberOrNull(values.targetFov);
+                    if (targetYaw === null || targetPitch === null || targetFov === null) return;
+
                     addSceneLinkHotspot(activeScene.id, {
                       name: values.name || "Nuevo enlace",
                       tooltip: values.tooltip,
@@ -1052,9 +1180,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
                       yaw: activeScene.camera.yaw,
                       pitch: activeScene.camera.pitch,
                       destinationCamera: {
-                        yaw: Number(values.targetYaw),
-                        pitch: Number(values.targetPitch),
-                        fov: Number(values.targetFov),
+                        yaw: targetYaw,
+                        pitch: targetPitch,
+                        fov: targetFov,
                       },
                     });
                     cancelHotspotPlacement();
@@ -1457,12 +1585,21 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
                   className="flex h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
                   {...registerPointHotspot("targetSceneId")}
                 >
+                  {selectedPointTargetMissing && selectedPointTargetSceneId ? (
+                    <option value={selectedPointTargetSceneId}>Destino eliminado</option>
+                  ) : null}
+                  <option value="">Sin destino</option>
                   {destinationOptions.map((scene) => (
                     <option key={scene.id} value={scene.id}>
                       {scene.name}
                     </option>
                   ))}
                 </select>
+                {selectedPointTargetMissing ? (
+                  <p className="text-[11px] font-medium text-amber-300">
+                    La escena destino fue eliminada. Selecciona una nueva para restaurar la navegacion.
+                  </p>
+                ) : null}
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">

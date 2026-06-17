@@ -244,6 +244,59 @@ function getTargetSceneIdFromHotspot(hotspot: Pick<PointHotspot, "actionConfig" 
   );
 }
 
+function clearRemovedSceneActionTarget(actionConfig: ActionConfig[], removedSceneId: string) {
+  return actionConfig.map((action) =>
+    action.type === "openScene" && action.targetSceneId === removedSceneId
+      ? {
+          ...action,
+          targetSceneId: "",
+        }
+      : action
+  );
+}
+
+function sanitizeNavigationMetadata(metadata: Record<string, unknown>, removedSceneId: string) {
+  const nextMetadata = { ...metadata };
+
+  if (String(nextMetadata.targetSceneId || "") === removedSceneId) {
+    nextMetadata.targetSceneId = "";
+    nextMetadata.navigationIssue = "missing-target";
+    nextMetadata.lastRemovedTargetSceneId = removedSceneId;
+  }
+
+  return nextMetadata;
+}
+
+function clearRemovedSceneNavigationReferences<T extends { actionConfig: ActionConfig[]; metadata: Record<string, unknown> }>(
+  item: T,
+  removedSceneId: string
+): T {
+  return {
+    ...item,
+    actionConfig: clearRemovedSceneActionTarget(item.actionConfig, removedSceneId),
+    metadata: sanitizeNavigationMetadata(item.metadata, removedSceneId),
+  };
+}
+
+function sanitizeNavigationReferences<T extends { actionConfig: ActionConfig[]; metadata: Record<string, unknown> }>(
+  item: T,
+  validSceneIds: Set<string>
+): T {
+  const targetSceneId =
+    item.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
+    String(item.metadata?.targetSceneId || "");
+
+  if (!targetSceneId || validSceneIds.has(targetSceneId)) {
+    return item;
+  }
+
+  return {
+    ...item,
+    actionConfig: clearRemovedSceneActionTarget(item.actionConfig, targetSceneId),
+    metadata: sanitizeNavigationMetadata(item.metadata, targetSceneId),
+  };
+}
+
 function offsetPolygonPoints(points: PolygonPoint[], offset = 0.012) {
   return points.map((point) =>
     normalizePoint({
@@ -461,10 +514,14 @@ function sanitizePersistedState(rawState?: Partial<PersistedEditorState>): Persi
   );
   const validSceneIds = new Set(Object.keys(scenes));
   const polygons = Object.fromEntries(
-    Object.entries(rawState.polygons ?? {}).filter(([, polygon]) => validSceneIds.has(polygon.sceneId))
+    Object.entries(rawState.polygons ?? {})
+      .filter(([, polygon]) => validSceneIds.has(polygon.sceneId))
+      .map(([polygonId, polygon]) => [polygonId, sanitizeNavigationReferences(polygon, validSceneIds)])
   );
   const hotspots = Object.fromEntries(
-    Object.entries(rawState.hotspots ?? {}).filter(([, hotspot]) => validSceneIds.has(hotspot.sceneId))
+    Object.entries(rawState.hotspots ?? {})
+      .filter(([, hotspot]) => validSceneIds.has(hotspot.sceneId))
+      .map(([hotspotId, hotspot]) => [hotspotId, sanitizeNavigationReferences(hotspot, validSceneIds)])
   );
   const sceneOverlays = Object.fromEntries(
     Object.entries(rawState.sceneOverlays ?? {}).filter(([, overlay]) => validSceneIds.has(overlay.sceneId))
@@ -902,6 +959,14 @@ export const useEditorStore = create<EditorStore>()(
           delete nextSceneOverlays[overlayId];
         });
         delete nextScenes[sceneId];
+
+        for (const hotspotId of Object.keys(nextHotspots)) {
+          nextHotspots[hotspotId] = clearRemovedSceneNavigationReferences(nextHotspots[hotspotId], sceneId);
+        }
+
+        for (const polygonId of Object.keys(nextPolygons)) {
+          nextPolygons[polygonId] = clearRemovedSceneNavigationReferences(nextPolygons[polygonId], sceneId);
+        }
 
         const sceneOrder = state.project.sceneOrder.filter((id) => id !== sceneId);
         const activeSceneId = state.activeSceneId === sceneId ? sceneOrder[0] ?? null : state.activeSceneId;
