@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LoaderCircle, Orbit } from "lucide-react";
+import { ImageIcon, LoaderCircle, Orbit } from "lucide-react";
+import { PublicMediaOverlay, type PublicMediaOverlayState } from "@/components/public/public-media-overlay";
 import { PanoramaOverlayLayer } from "@/components/viewer/panorama-overlay-layer";
 import { PolygonLayer } from "@/components/viewer/polygon-layer";
 import type { ActionConfig, CameraState, Hotspot, PointHotspot, PolygonHotspot, Project, Scene, SceneConnection } from "@/types/domain";
@@ -63,6 +64,7 @@ export function PublicTourViewer({
   const [isLoadingScene, setIsLoadingScene] = useState(false);
   const [titleVisible, setTitleVisible] = useState(false);
   const [titleFading, setTitleFading] = useState(false);
+  const [mediaOverlay, setMediaOverlay] = useState<PublicMediaOverlayState | null>(null);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panoramaFrameRef = useRef<HTMLDivElement | null>(null);
@@ -391,6 +393,26 @@ export function PublicTourViewer({
     window.open(url, target, "noopener,noreferrer");
   }, []);
 
+  const openImageOverlay = useCallback((imageUrl: string | undefined, imageCaption: string | undefined, actionLabel: string | undefined) => {
+    const normalizedUrl = normalizeActionUrl(imageUrl);
+    if (!normalizedUrl) {
+      setMediaOverlay({
+        kind: "image",
+        title: actionLabel || "Imagen",
+        src: "",
+        caption: imageCaption,
+      });
+      return;
+    }
+
+    setMediaOverlay({
+      kind: "image",
+      title: actionLabel || "Imagen",
+      src: normalizedUrl,
+      caption: imageCaption,
+    });
+  }, []);
+
   const executeActions = useCallback(
     (
       actions: ActionConfig[],
@@ -424,6 +446,9 @@ export function PublicTourViewer({
             }
             break;
           }
+          case "openImage":
+            openImageOverlay(action.imageUrl, action.imageCaption, action.label);
+            break;
           default:
             break;
         }
@@ -433,7 +458,7 @@ export function PublicTourViewer({
         openSceneFromTarget(options.fallbackTargetSceneId, options.sourceId);
       }
     },
-    [openExternalAction, openSceneFromTarget, scenes]
+    [openExternalAction, openImageOverlay, openSceneFromTarget, scenes]
   );
 
   const handleHotspotActivate = useCallback(
@@ -568,6 +593,22 @@ export function PublicTourViewer({
           <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-white/88 px-3 py-2 text-sm text-slate-700 shadow-lg backdrop-blur">
             <LoaderCircle className="h-4 w-4 animate-spin text-sky-500" />
             Abriendo siguiente escena...
+          </div>
+        </div>
+      )}
+
+      {mediaOverlay && (
+        <PublicMediaOverlay
+          media={mediaOverlay}
+          onClose={() => setMediaOverlay(null)}
+        />
+      )}
+
+      {!isBooting && mediaOverlay?.kind === "image" && !mediaOverlay.src && (
+        <div className="pointer-events-none absolute inset-x-0 top-4 z-[80] flex justify-center px-4">
+          <div className="flex max-w-lg items-center gap-2 rounded-full border border-amber-300/55 bg-white/95 px-4 py-2 text-sm text-slate-700 shadow-lg backdrop-blur">
+            <ImageIcon className="h-4 w-4 text-amber-500" />
+            La acciÃ³n de imagen no tiene una URL vÃ¡lida configurada.
           </div>
         </div>
       )}
