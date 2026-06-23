@@ -159,6 +159,7 @@ function buildPublishedPayload(): PublishedTourPayload {
     sceneOverlays: state.sceneOverlays,
     lots: state.lots,
     connections: state.connections,
+    modals: state.modals,
   };
 }
 
@@ -174,6 +175,7 @@ function buildCloudProjectPayload(): CloudProjectPayload {
     sceneOverlays: state.sceneOverlays,
     lots: state.lots,
     connections: state.connections,
+    modals: state.modals,
   };
 }
 

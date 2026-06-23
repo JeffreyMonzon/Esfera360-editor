@@ -1,4 +1,4 @@
-import type { Hotspot, Lot, PolygonHotspot, Project, Scene, SceneConnection, SceneOverlay } from "../types/domain.js";
+import type { Hotspot, Lot, ModalContent, PolygonHotspot, Project, Scene, SceneConnection, SceneOverlay } from "../types/domain.js";
 
 interface ProjectSnapshotData {
   project: Project;
@@ -8,6 +8,7 @@ interface ProjectSnapshotData {
   sceneOverlays: Record<string, SceneOverlay>;
   lots: Record<string, Lot>;
   connections: SceneConnection[];
+  modals?: Record<string, ModalContent>;
 }
 
 export interface PublishedTourPayload extends ProjectSnapshotData {

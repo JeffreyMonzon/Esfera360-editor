@@ -3,7 +3,7 @@ import { ImageIcon, LoaderCircle, Orbit } from "lucide-react";
 import { PublicMediaOverlay, type PublicMediaOverlayState } from "@/components/public/public-media-overlay";
 import { PanoramaOverlayLayer } from "@/components/viewer/panorama-overlay-layer";
 import { PolygonLayer } from "@/components/viewer/polygon-layer";
-import type { ActionConfig, CameraState, Hotspot, PointHotspot, PolygonHotspot, Project, Scene, SceneConnection } from "@/types/domain";
+import type { ActionConfig, CameraState, Hotspot, ModalContent, PointHotspot, PolygonHotspot, Project, Scene, SceneConnection } from "@/types/domain";
 import { buildWhatsAppUrl, getEnabledActions, getTargetSceneIdFromActions, normalizeActionUrl } from "@/lib/action-runtime";
 import { yawPitchToNormalized, type PanoramaViewState } from "@/lib/panorama";
 
@@ -12,6 +12,7 @@ interface PublicTourViewerProps {
   polygons: Record<string, PolygonHotspot>;
   hotspots: Record<string, Hotspot>;
   connections: SceneConnection[];
+  modals: Record<string, ModalContent>;
   initialSceneId: string;
   projectName: string;
   project?: Pick<Project, "showNavBar" | "showSceneTitle" | "autoRotate">;
@@ -46,6 +47,7 @@ export function PublicTourViewer({
   polygons,
   hotspots,
   connections,
+  modals,
   initialSceneId,
   projectName,
   project,
@@ -413,6 +415,17 @@ export function PublicTourViewer({
     });
   }, []);
 
+  const openModalOverlay = useCallback((modalId: string | undefined) => {
+    if (!modalId) return;
+    const modal = modals[modalId];
+    if (!modal) return;
+
+    setMediaOverlay({
+      kind: "modal",
+      modal,
+    });
+  }, [modals]);
+
   const executeActions = useCallback(
     (
       actions: ActionConfig[],
@@ -449,6 +462,9 @@ export function PublicTourViewer({
           case "openImage":
             openImageOverlay(action.imageUrl, action.imageCaption, action.label);
             break;
+          case "openModal":
+            openModalOverlay(action.modalId);
+            break;
           default:
             break;
         }
@@ -458,7 +474,7 @@ export function PublicTourViewer({
         openSceneFromTarget(options.fallbackTargetSceneId, options.sourceId);
       }
     },
-    [openExternalAction, openImageOverlay, openSceneFromTarget, scenes]
+    [openExternalAction, openImageOverlay, openModalOverlay, openSceneFromTarget, scenes]
   );
 
   const handleHotspotActivate = useCallback(
@@ -601,6 +617,7 @@ export function PublicTourViewer({
         <PublicMediaOverlay
           media={mediaOverlay}
           onClose={() => setMediaOverlay(null)}
+          onOpenUrl={openExternalAction}
         />
       )}
 
