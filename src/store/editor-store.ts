@@ -313,6 +313,24 @@ function cloneActionConfig(actionConfig: ActionConfig[]) {
   }));
 }
 
+function clearModalActionReferences(actions: ActionConfig[], removedModalId: string) {
+  let changed = false;
+  const nextActions = actions.map((action) => {
+    if (action.type !== "openModal" || action.modalId !== removedModalId) {
+      return action;
+    }
+
+    changed = true;
+    return {
+      ...action,
+      enabled: false,
+      modalId: "",
+    };
+  });
+
+  return changed ? nextActions : actions;
+}
+
 function createPolygonDuplicate(
   polygon: PolygonHotspot,
   sceneId: string,
@@ -674,6 +692,7 @@ export const useEditorStore = create<EditorStore>()(
           sceneOverlays: payload.sceneOverlays,
           lots: payload.lots,
           connections: payload.connections,
+          modals: payload.modals ?? {},
           activeSceneId:
             payload.project.initialSceneId || payload.project.sceneOrder[0] || Object.keys(payload.scenes)[0] || null,
           activeTab: "scenes",
@@ -1764,7 +1783,30 @@ export const useEditorStore = create<EditorStore>()(
         set((state) => {
           const next = { ...state.modals };
           delete next[id];
-          return { modals: next };
+          const nextHotspots = Object.fromEntries(
+            Object.entries(state.hotspots).map(([hotspotId, hotspot]) => {
+              const nextActionConfig = clearModalActionReferences(hotspot.actionConfig, id);
+              return [
+                hotspotId,
+                nextActionConfig === hotspot.actionConfig ? hotspot : { ...hotspot, actionConfig: nextActionConfig },
+              ];
+            })
+          );
+          const nextPolygons = Object.fromEntries(
+            Object.entries(state.polygons).map(([polygonId, polygon]) => {
+              const nextActionConfig = clearModalActionReferences(polygon.actionConfig, id);
+              return [
+                polygonId,
+                nextActionConfig === polygon.actionConfig ? polygon : { ...polygon, actionConfig: nextActionConfig },
+              ];
+            })
+          );
+
+          return {
+            modals: next,
+            hotspots: nextHotspots,
+            polygons: nextPolygons,
+          };
         });
       },
 
