@@ -131,11 +131,6 @@ export function SceneViewer() {
   const draftPoints = draftPolygon && draftPolygon.sceneId === activeScene?.id ? draftPolygon.points : [];
   const canFinishDraft = toolMode === "polyline" ? draftPoints.length >= 2 : draftPoints.length >= 3;
 
-  const destinationScenes = useMemo(() => {
-    if (!activeScene) return [];
-    return Object.values(scenes).filter((scene) => scene.id !== activeScene.id);
-  }, [activeScene, scenes]);
-
   const getPanoramaViewState = useCallback((): PanoramaViewState | null => {
     const viewer = pannellumViewerRef.current;
     const frame = panoramaFrameRef.current ?? containerRef.current;
@@ -161,9 +156,7 @@ export function SceneViewer() {
 
   const onHotspotClick = (hotspot: PointHotspot) => {
     if (toolMode === "hotspot") return;
-    const targetSceneId =
-      hotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
-      String(hotspot.metadata?.targetSceneId || "");
+    const targetSceneId = hotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId || "";
 
     if (!targetSceneId || !scenes[targetSceneId]) return;
     const destinationConnection = connections.find((connection) => connection.hotspotId === hotspot.id);
@@ -571,14 +564,10 @@ export function SceneViewer() {
                       <Button
                         size="sm"
                         variant={toolMode === "hotspot" ? "default" : "secondary"}
-                        disabled={!destinationScenes.length}
                         onClick={() => {
-                          const defaultDestination = destinationScenes[0];
-                          if (!defaultDestination) return;
                           startHotspotPlacement({
-                            name: `Ir a ${defaultDestination.name}`,
-                            tooltip: `Abrir ${defaultDestination.name}`,
-                            targetSceneId: defaultDestination.id,
+                            name: "Nuevo hotspot",
+                            tooltip: "",
                             icon: "arrow-up",
                             color: "#ffffff",
                             borderColor: "#ffffff",

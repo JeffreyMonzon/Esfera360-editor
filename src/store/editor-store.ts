@@ -50,7 +50,7 @@ interface EditorSelection {
 interface PendingHotspotDraft {
   name: string;
   tooltip?: string;
-  targetSceneId: string;
+  targetSceneId?: string;
   icon?: string;
   color?: string;
   borderColor?: string;
@@ -134,7 +134,7 @@ export interface EditorStore {
   removeScene: (sceneId: string) => void;
   moveScene: (sceneId: string, direction: "up" | "down") => void;
 
-  addSceneLinkHotspot: (sceneId: string, payload: { name: string; tooltip?: string; targetSceneId: string; yaw: number; pitch: number; destinationCamera?: Partial<CameraState> }) => void;
+  addSceneLinkHotspot: (sceneId: string, payload: { name: string; tooltip?: string; targetSceneId?: string; yaw: number; pitch: number; destinationCamera?: Partial<CameraState> }) => void;
   startHotspotPlacement: (payload: PendingHotspotDraft) => void;
   placePendingHotspot: (sceneId: string, coords: { yaw: number; pitch: number }) => void;
   cancelHotspotPlacement: () => void;
@@ -238,10 +238,7 @@ function positionToYawPitch(point: PolygonPoint) {
 }
 
 function getTargetSceneIdFromHotspot(hotspot: Pick<PointHotspot, "actionConfig" | "metadata">) {
-  return (
-    hotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
-    String(hotspot.metadata?.targetSceneId || "")
-  );
+  return hotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId || "";
 }
 
 function clearRemovedSceneActionTarget(actionConfig: ActionConfig[], removedSceneId: string) {
@@ -1034,11 +1031,25 @@ export const useEditorStore = create<EditorStore>()(
         pushHistory();
         set((state) => {
           const scene = state.scenes[sceneId];
-          const targetScene = state.scenes[payload.targetSceneId];
-          if (!scene || !targetScene || sceneId === payload.targetSceneId) return state;
+          if (!scene) return state;
+
+          const targetScene =
+            payload.targetSceneId && payload.targetSceneId !== sceneId ? state.scenes[payload.targetSceneId] : null;
 
           const hotspotId = uid("hotspot");
-          const connectionId = uid("connection");
+          const connectionId = targetScene ? uid("connection") : null;
+          const actionConfig = targetScene
+            ? [
+                {
+                  id: uid("action"),
+                  type: "openScene" as const,
+                  enabled: true,
+                  label: `Abrir ${targetScene.name}`,
+                  targetSceneId: targetScene.id,
+                },
+              ]
+            : [];
+          const metadata = targetScene ? { targetSceneId: targetScene.id } : {};
 
           return {
             hotspots: {
@@ -1047,13 +1058,13 @@ export const useEditorStore = create<EditorStore>()(
                 id: hotspotId,
                 sceneId,
                 type: "point",
-                name: payload.name.trim() || `Ir a ${targetScene.name}`,
+                name: payload.name.trim() || "Nuevo hotspot",
                 visible: true,
                 locked: false,
                 position: yawPitchToNormalizedPoint(payload.yaw, payload.pitch),
                 yaw: payload.yaw,
                 pitch: payload.pitch,
-                tooltip: payload.tooltip?.trim() || `Ir a ${targetScene.name}`,
+                tooltip: payload.tooltip?.trim() || "",
                 icon: state.pendingHotspot?.icon || "arrow-up",
                 color: state.pendingHotspot?.color || "#ffffff",
                 borderColor: state.pendingHotspot?.borderColor || "#ffffff",
@@ -1063,34 +1074,26 @@ export const useEditorStore = create<EditorStore>()(
                 opacity: state.pendingHotspot?.opacity ?? 1,
                 glow: state.pendingHotspot?.glow ?? 0.22,
                 glowColor: state.pendingHotspot?.glowColor || "#38bdf8",
-                actionConfig: [
-                  {
-                    id: uid("action"),
-                    type: "openScene",
-                    enabled: true,
-                    label: `Abrir ${targetScene.name}`,
-                    targetSceneId: targetScene.id,
-                  },
-                ],
-                metadata: {
-                  targetSceneId: targetScene.id,
-                },
+                actionConfig,
+                metadata,
               },
             },
-            connections: [
-              ...state.connections,
-              {
-                id: connectionId,
-                fromSceneId: sceneId,
-                toSceneId: targetScene.id,
-                hotspotId,
-                destinationCamera: {
-                  ...targetScene.camera,
-                  ...(state.pendingHotspot?.destinationCamera || {}),
-                  ...(payload.destinationCamera || {}),
-                },
-              },
-            ],
+            connections: targetScene
+              ? [
+                  ...state.connections,
+                  {
+                    id: connectionId!,
+                    fromSceneId: sceneId,
+                    toSceneId: targetScene.id,
+                    hotspotId,
+                    destinationCamera: {
+                      ...targetScene.camera,
+                      ...(state.pendingHotspot?.destinationCamera || {}),
+                      ...(payload.destinationCamera || {}),
+                    },
+                  },
+                ]
+              : state.connections,
             scenes: {
               ...state.scenes,
               [sceneId]: {
@@ -1236,10 +1239,14 @@ export const useEditorStore = create<EditorStore>()(
           if (nextHotspot.type === "point") {
             const targetSceneId = getTargetSceneIdFromHotspot(nextHotspot);
             const existingConnection = state.connections.find((connection) => connection.hotspotId === hotspotId);
+            const nextMetadata = { ...(nextHotspot.metadata || {}) } as Record<string, unknown>;
 
             nextConnections = state.connections.filter((connection) => connection.hotspotId !== hotspotId);
 
             if (targetSceneId && state.scenes[targetSceneId] && nextHotspot.sceneId !== targetSceneId) {
+              nextMetadata.targetSceneId = targetSceneId;
+              delete nextMetadata.navigationIssue;
+              delete nextMetadata.lastRemovedTargetSceneId;
               nextConnections.push({
                 id: existingConnection?.id || uid("connection"),
                 fromSceneId: nextHotspot.sceneId,
@@ -1250,7 +1257,11 @@ export const useEditorStore = create<EditorStore>()(
                     ? { ...existingConnection.destinationCamera }
                     : { ...state.scenes[targetSceneId].camera },
               });
+            } else {
+              nextMetadata.targetSceneId = "";
             }
+
+            nextHotspot.metadata = nextMetadata;
           }
 
           return {
@@ -1696,8 +1707,7 @@ export const useEditorStore = create<EditorStore>()(
         const duplicate = createHotspotDuplicate(hotspot, activeSceneId, `${hotspot.name} copia`);
         const targetSceneId =
           duplicate.type === "point"
-            ? duplicate.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
-              String(duplicate.metadata?.targetSceneId || "")
+            ? duplicate.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId || ""
             : "";
 
         set((current) => {
