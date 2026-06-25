@@ -50,7 +50,6 @@ type PolygonFormValues = {
 type LinkFormValues = {
   name: string;
   tooltip: string;
-  targetSceneId: string;
   icon: string;
   color: string;
   borderColor: string;
@@ -60,9 +59,6 @@ type LinkFormValues = {
   opacity: number;
   glow: number;
   glowColor: string;
-  targetYaw: number;
-  targetPitch: number;
-  targetFov: number;
 };
 
 type TextPlacementFormValues = {
@@ -182,6 +178,23 @@ function syncOpenSceneAction(
   return nextActions;
 }
 
+function updateExistingOpenSceneAction(
+  actions: ActionConfig[],
+  targetScene: { id: string; name: string } | null
+): ActionConfig[] {
+  const openSceneIndex = actions.findIndex((action) => action.type === "openScene");
+  if (openSceneIndex === -1) return actions;
+
+  const nextActions = [...actions];
+  const currentAction = nextActions[openSceneIndex];
+  nextActions[openSceneIndex] = {
+    ...currentAction,
+    targetSceneId: targetScene?.id || "",
+    label: currentAction.label || (targetScene ? `Abrir ${targetScene.name}` : "Ir a escena"),
+  };
+  return nextActions;
+}
+
 export function RightPanel({ onHide }: { onHide?: () => void }) {
   const lastHydratedPolygonIdRef = useRef<string | null>(null);
   const lastHydratedPointHotspotIdRef = useRef<string | null>(null);
@@ -201,7 +214,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   const updatePolygon = useEditorStore((state) => state.updatePolygon);
   const duplicatePolygon = useEditorStore((state) => state.duplicatePolygon);
   const deletePolygon = useEditorStore((state) => state.deletePolygon);
-  const addSceneLinkHotspot = useEditorStore((state) => state.addSceneLinkHotspot);
   const startHotspotPlacement = useEditorStore((state) => state.startHotspotPlacement);
   const cancelHotspotPlacement = useEditorStore((state) => state.cancelHotspotPlacement);
   const startTextPlacement = useEditorStore((state) => state.startTextPlacement);
@@ -233,10 +245,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [connections, selectedHotspot]);
   const selectedPointTargetSceneId = useMemo(() => {
     if (!selectedHotspot || selectedHotspot.type !== "point") return "";
-    return (
-      selectedHotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
-      String(selectedHotspot.metadata?.targetSceneId || "")
-    );
+    return selectedHotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId || "";
   }, [selectedHotspot]);
   const selectedPointTargetMissing = useMemo(() => {
     if (!selectedHotspot || selectedHotspot.type !== "point") return false;
@@ -245,6 +254,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       (!!selectedPointTargetSceneId && !scenes[selectedPointTargetSceneId])
     );
   }, [scenes, selectedHotspot, selectedPointTargetSceneId]);
+  const selectedPointHasOpenSceneAction = useMemo(() => {
+    if (!selectedHotspot || selectedHotspot.type !== "point") return false;
+    return selectedHotspot.actionConfig.some((action) => action.type === "openScene");
+  }, [selectedHotspot]);
 
   const project = useEditorStore((state) => state.project);
   const allScenes = useEditorStore((state) => state.scenes);
@@ -291,13 +304,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     register: registerLink,
     handleSubmit: handleSubmitLink,
     reset: resetLink,
-    setValue: setLinkValue,
-    watch: watchLink,
   } = useForm<LinkFormValues>({
     defaultValues: {
       name: "",
       tooltip: "",
-      targetSceneId: "",
       icon: "arrow-up",
       color: "#ffffff",
       borderColor: "#ffffff",
@@ -307,9 +317,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       opacity: 1,
       glow: 0.22,
       glowColor: "#38bdf8",
-      targetYaw: 0,
-      targetPitch: 0,
-      targetFov: 75,
     },
   });
 
@@ -434,7 +441,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       resetLink({
         name: "",
         tooltip: "",
-        targetSceneId: "",
         icon: "arrow-up",
         color: "#ffffff",
         borderColor: "#ffffff",
@@ -444,32 +450,20 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         opacity: 1,
         glow: 0.22,
         glowColor: "#38bdf8",
-        targetYaw: 0,
-        targetPitch: 0,
-        targetFov: 75,
       });
     }
   }, [destinationOptions, resetLink]);
 
-  const watchedLinkTargetSceneId = watchLink("targetSceneId");
-  useEffect(() => {
-    const targetScene = scenes[watchedLinkTargetSceneId];
-    if (!targetScene) return;
-    setLinkValue("targetYaw", targetScene.camera.yaw);
-    setLinkValue("targetPitch", targetScene.camera.pitch);
-    setLinkValue("targetFov", targetScene.camera.fov);
-  }, [scenes, setLinkValue, watchedLinkTargetSceneId]);
-
   const watchedPointTargetSceneId = watchPointHotspot("targetSceneId");
   useEffect(() => {
-    if (!selectedHotspot || selectedHotspot.type !== "point") return;
+    if (!selectedHotspot || selectedHotspot.type !== "point" || !selectedPointHasOpenSceneAction) return;
     const targetScene = scenes[watchedPointTargetSceneId];
     if (!targetScene) return;
     if (selectedHotspotConnection?.toSceneId === targetScene.id) return;
     setPointHotspotValue("targetYaw", targetScene.camera.yaw);
     setPointHotspotValue("targetPitch", targetScene.camera.pitch);
     setPointHotspotValue("targetFov", targetScene.camera.fov);
-  }, [scenes, selectedHotspot, selectedHotspotConnection?.toSceneId, setPointHotspotValue, watchedPointTargetSceneId]);
+  }, [scenes, selectedHotspot, selectedHotspotConnection?.toSceneId, selectedPointHasOpenSceneAction, setPointHotspotValue, watchedPointTargetSceneId]);
 
   useEffect(() => {
     if (!selectedHotspot) {
@@ -480,7 +474,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       resetPointHotspot({
         name: "",
         tooltip: "",
-        targetSceneId: destinationOptions[0]?.id || "",
+        targetSceneId: "",
         icon: "arrow-up",
         color: "#ffffff",
         borderColor: "#ffffff",
@@ -516,9 +510,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
       lastHydratedPointHotspotIdRef.current = selectedHotspot.id;
       lastHydratedTextHotspotIdRef.current = null;
-      const targetSceneId =
-        selectedHotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
-        String(selectedHotspot.metadata?.targetSceneId || "");
+      const targetSceneId = selectedHotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId || "";
       const destinationCamera = selectedHotspotConnection?.destinationCamera || scenes[targetSceneId]?.camera;
 
       resetPointHotspot({
@@ -661,7 +653,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     }
 
     const targetScene = scenes[watchedPointHotspotValues.targetSceneId];
-    const nextActionConfig = syncOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null);
+    const nextActionConfig = selectedPointHasOpenSceneAction
+      ? updateExistingOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null)
+      : selectedHotspot.actionConfig;
 
     const nextPatch: Partial<PointHotspot> = {
       name: watchedPointHotspotValues.name,
@@ -676,15 +670,15 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       glow,
       glowColor: watchedPointHotspotValues.glowColor,
       actionConfig: nextActionConfig,
-      metadata: {
-        ...selectedHotspot.metadata,
-        targetSceneId: watchedPointHotspotValues.targetSceneId,
-      },
+      metadata: selectedPointHasOpenSceneAction
+        ? {
+            ...selectedHotspot.metadata,
+            targetSceneId: watchedPointHotspotValues.targetSceneId,
+          }
+        : selectedHotspot.metadata,
     };
 
-    const currentTargetSceneId =
-      selectedHotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId ||
-      String(selectedHotspot.metadata?.targetSceneId || "");
+    const currentTargetSceneId = selectedHotspot.actionConfig.find((action) => action.type === "openScene" && action.enabled)?.targetSceneId || "";
 
     const unchanged =
       selectedHotspot.name === nextPatch.name &&
@@ -698,7 +692,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       (selectedHotspot.opacity ?? 1) === nextPatch.opacity &&
       (selectedHotspot.glow ?? 0.22) === nextPatch.glow &&
       safeColor(selectedHotspot.glowColor, "#38bdf8") === safeColor(String(nextPatch.glowColor || ""), "#38bdf8") &&
-      currentTargetSceneId === watchedPointHotspotValues.targetSceneId;
+      (!selectedPointHasOpenSceneAction || currentTargetSceneId === watchedPointHotspotValues.targetSceneId);
 
     const destinationCameraUnchanged =
       (selectedHotspotConnection?.destinationCamera?.yaw ?? scenes[watchedPointHotspotValues.targetSceneId]?.camera.yaw ?? 0) ===
@@ -716,16 +710,18 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     }
 
     updateHotspot(selectedHotspot.id, nextPatch, { history: false });
-    setHotspotDestinationCamera(
-      selectedHotspot.id,
-      {
-        yaw: targetYaw,
-        pitch: targetPitch,
-        fov: targetFov,
-      },
-      { history: false }
-    );
-  }, [checkpointHistory, scenes, selectedHotspot, selectedHotspotConnection, setHotspotDestinationCamera, updateHotspot, watchedPointHotspotValues]);
+    if (selectedPointHasOpenSceneAction) {
+      setHotspotDestinationCamera(
+        selectedHotspot.id,
+        {
+          yaw: targetYaw,
+          pitch: targetPitch,
+          fov: targetFov,
+        },
+        { history: false }
+      );
+    }
+  }, [checkpointHistory, scenes, selectedHotspot, selectedHotspotConnection, selectedPointHasOpenSceneAction, setHotspotDestinationCamera, updateHotspot, watchedPointHotspotValues]);
 
   useEffect(() => {
     if (!selectedHotspot || selectedHotspot.type !== "text") return;
@@ -819,25 +815,13 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     const size = toFiniteNumberOrNull(values.size);
     const opacity = toFiniteNumberOrNull(values.opacity);
     const glow = toFiniteNumberOrNull(values.glow);
-    const targetYaw = toFiniteNumberOrNull(values.targetYaw);
-    const targetPitch = toFiniteNumberOrNull(values.targetPitch);
-    const targetFov = toFiniteNumberOrNull(values.targetFov);
-    if (
-      backgroundOpacity === null ||
-      size === null ||
-      opacity === null ||
-      glow === null ||
-      targetYaw === null ||
-      targetPitch === null ||
-      targetFov === null
-    ) {
+    if (backgroundOpacity === null || size === null || opacity === null || glow === null) {
       return;
     }
 
     startHotspotPlacement({
-      name: values.name || "Nuevo enlace",
+      name: values.name || "Nuevo hotspot",
       tooltip: values.tooltip,
-      targetSceneId: values.targetSceneId,
       icon: values.icon,
       color: values.color,
       borderColor: values.borderColor,
@@ -847,11 +831,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       opacity,
       glow,
       glowColor: values.glowColor,
-      destinationCamera: {
-        yaw: targetYaw,
-        pitch: targetPitch,
-        fov: targetFov,
-      },
     });
   };
 
@@ -898,7 +877,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       return;
     }
 
-    const targetScene = scenes[values.targetSceneId];
+    const targetScene = selectedPointHasOpenSceneAction ? scenes[values.targetSceneId] : null;
     updateHotspot(selectedHotspot.id, {
       name: values.name,
       tooltip: values.tooltip,
@@ -911,21 +890,27 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       opacity,
       glow,
       glowColor: values.glowColor,
-      actionConfig: syncOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null),
-      metadata: {
-        ...selectedHotspot.metadata,
-        targetSceneId: values.targetSceneId,
-      },
+      actionConfig: selectedPointHasOpenSceneAction
+        ? updateExistingOpenSceneAction(selectedHotspot.actionConfig, targetScene ?? null)
+        : selectedHotspot.actionConfig,
+      metadata: selectedPointHasOpenSceneAction
+        ? {
+            ...selectedHotspot.metadata,
+            targetSceneId: values.targetSceneId,
+          }
+        : selectedHotspot.metadata,
     } as Partial<Hotspot>);
-    setHotspotDestinationCamera(
-      selectedHotspot.id,
-      {
-        yaw: targetYaw,
-        pitch: targetPitch,
-        fov: targetFov,
-      },
-      { history: false }
-    );
+    if (selectedPointHasOpenSceneAction) {
+      setHotspotDestinationCamera(
+        selectedHotspot.id,
+        {
+          yaw: targetYaw,
+          pitch: targetPitch,
+          fov: targetFov,
+        },
+        { history: false }
+      );
+    }
   };
 
   const onSaveTextHotspot = (values: TextHotspotFormValues) => {
@@ -1045,30 +1030,17 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       {showLinkCreator && (
         <Card>
           <CardHeader>
-            <CardTitle>Crear enlace entre escenas</CardTitle>
+            <CardTitle>Crear hotspot</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <form className="space-y-3" onSubmit={handleSubmitLink(onCreateLink)}>
               <div className="space-y-1">
-                <Label htmlFor="link-name">Hotspot de enlace</Label>
-                <Input id="link-name" {...registerLink("name")} placeholder="Ej: Ir a terraza" />
+                <Label htmlFor="link-name">Nombre del hotspot</Label>
+                <Input id="link-name" {...registerLink("name")} placeholder="Ej: Punto informativo" />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="link-tooltip">Tooltip</Label>
-                <Input id="link-tooltip" {...registerLink("tooltip")} placeholder="Ej: Abrir terraza" />
-              </div>
-              <div className="space-y-1">
-                <Label>Escena destino</Label>
-                <select
-                  className="flex h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                  {...registerLink("targetSceneId")}
-                >
-                  {destinationOptions.map((scene) => (
-                    <option key={scene.id} value={scene.id}>
-                      {scene.name}
-                    </option>
-                  ))}
-                </select>
+                <Input id="link-tooltip" {...registerLink("tooltip")} placeholder="Ej: Más información" />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
@@ -1120,87 +1092,27 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
                   <Input type="number" min={0} max={1} step={0.05} {...registerLink("glow", { valueAsNumber: true })} />
                 </div>
               </div>
-              <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/40 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Label className="text-slate-200">Vista inicial destino</Label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="px-0 text-xs text-slate-400 hover:text-slate-100"
-                    onClick={() => {
-                      const targetScene = scenes[watchLink("targetSceneId")];
-                      if (!targetScene) return;
-                      setLinkValue("targetYaw", targetScene.camera.yaw);
-                      setLinkValue("targetPitch", targetScene.camera.pitch);
-                      setLinkValue("targetFov", targetScene.camera.fov);
-                    }}
-                  >
-                    Usar vista base
-                  </Button>
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="space-y-1">
-                    <Label>Yaw</Label>
-                    <Input type="number" step={1} {...registerLink("targetYaw", { valueAsNumber: true })} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label>Pitch</Label>
-                    <Input type="number" step={1} {...registerLink("targetPitch", { valueAsNumber: true })} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label>FOV</Label>
-                    <Input type="number" min={45} max={115} step={1} {...registerLink("targetFov", { valueAsNumber: true })} />
-                  </div>
-                </div>
-              </div>
               <p className="text-xs text-slate-400">
                 1. Elige la escena destino. 2. Pulsa <strong>Colocar enlace en visor</strong>. 3. Haz click en el panorama. 4. Arrástralo para afinarlo.
               </p>
               <div className="grid grid-cols-2 gap-2">
-                <Button type="submit" className="w-full" disabled={!destinationOptions.length}>
-                  Colocar enlace en visor
+                <Button type="submit" className="w-full">
+                  Colocar hotspot en visor
                 </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={!destinationOptions.length}
-                  onClick={() => {
-                    if (!activeScene) return;
-                    const values = watchLink();
-                    const targetYaw = toFiniteNumberOrNull(values.targetYaw);
-                    const targetPitch = toFiniteNumberOrNull(values.targetPitch);
-                    const targetFov = toFiniteNumberOrNull(values.targetFov);
-                    if (targetYaw === null || targetPitch === null || targetFov === null) return;
-
-                    addSceneLinkHotspot(activeScene.id, {
-                      name: values.name || "Nuevo enlace",
-                      tooltip: values.tooltip,
-                      targetSceneId: values.targetSceneId,
-                      yaw: activeScene.camera.yaw,
-                      pitch: activeScene.camera.pitch,
-                      destinationCamera: {
-                        yaw: targetYaw,
-                        pitch: targetPitch,
-                        fov: targetFov,
-                      },
-                    });
-                    cancelHotspotPlacement();
-                  }}
-                >
-                  Crear en vista actual
+                <Button type="button" variant="secondary" onClick={cancelHotspotPlacement}>
+                  Cancelar
                 </Button>
               </div>
             </form>
 
             <div className="rounded-md border border-sky-500/40 bg-sky-500/10 p-3 text-sm text-slate-200">
-              <p className="font-semibold text-sky-300">Modo colocar enlace activo</p>
+              <p className="font-semibold text-sky-300">Modo colocar hotspot activo</p>
               <p className="mt-1 text-xs text-slate-300">
                 Elige destino, pulsa colocar y luego haz click en el visor. Después puedes arrastrarlo para dejarlo exacto.
               </p>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <Button type="button" size="sm" variant="secondary" onClick={cancelHotspotPlacement}>
-                  Cancelar enlace
+                  Cancelar hotspot
                 </Button>
                 <Button type="button" size="sm" variant="secondary" onClick={() => createLinearTourTemplate()}>
                   Plantilla tour
@@ -1579,28 +1491,30 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
                 <Label>Tooltip</Label>
                 <Input {...registerPointHotspot("tooltip")} />
               </div>
-              <div className="space-y-1">
-                <Label>Destino</Label>
-                <select
-                  className="flex h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
-                  {...registerPointHotspot("targetSceneId")}
-                >
-                  {selectedPointTargetMissing && selectedPointTargetSceneId ? (
-                    <option value={selectedPointTargetSceneId}>Destino eliminado</option>
+              {selectedPointHasOpenSceneAction ? (
+                <div className="space-y-1">
+                  <Label>Destino</Label>
+                  <select
+                    className="flex h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                    {...registerPointHotspot("targetSceneId")}
+                  >
+                    {selectedPointTargetMissing && selectedPointTargetSceneId ? (
+                      <option value={selectedPointTargetSceneId}>Destino eliminado</option>
+                    ) : null}
+                    <option value="">Sin destino</option>
+                    {destinationOptions.map((scene) => (
+                      <option key={scene.id} value={scene.id}>
+                        {scene.name}
+                      </option>
+                    ))}
+                  </select>
+                  {selectedPointTargetMissing ? (
+                    <p className="text-[11px] font-medium text-amber-300">
+                      La escena destino fue eliminada. Selecciona una nueva para restaurar la navegacion.
+                    </p>
                   ) : null}
-                  <option value="">Sin destino</option>
-                  {destinationOptions.map((scene) => (
-                    <option key={scene.id} value={scene.id}>
-                      {scene.name}
-                    </option>
-                  ))}
-                </select>
-                {selectedPointTargetMissing ? (
-                  <p className="text-[11px] font-medium text-amber-300">
-                    La escena destino fue eliminada. Selecciona una nueva para restaurar la navegacion.
-                  </p>
-                ) : null}
-              </div>
+                </div>
+              ) : null}
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-1">
                   <Label>Icono</Label>
@@ -1672,40 +1586,42 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
                   <Input type="number" min={0} max={1} step={0.05} {...registerPointHotspot("glow", { valueAsNumber: true })} />
                 </div>
               </div>
-              <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/40 p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <Label className="text-slate-200">Vista inicial destino</Label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="px-0 text-xs text-slate-400 hover:text-slate-100"
-                    onClick={() => {
-                      const targetScene = scenes[watchPointHotspot("targetSceneId")];
-                      if (!targetScene) return;
-                      setPointHotspotValue("targetYaw", targetScene.camera.yaw);
-                      setPointHotspotValue("targetPitch", targetScene.camera.pitch);
-                      setPointHotspotValue("targetFov", targetScene.camera.fov);
-                    }}
-                  >
-                    Usar vista base
-                  </Button>
+              {selectedPointHasOpenSceneAction ? (
+                <div className="space-y-2 rounded-xl border border-white/10 bg-slate-950/40 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label className="text-slate-200">Vista inicial destino</Label>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="px-0 text-xs text-slate-400 hover:text-slate-100"
+                      onClick={() => {
+                        const targetScene = scenes[watchPointHotspot("targetSceneId")];
+                        if (!targetScene) return;
+                        setPointHotspotValue("targetYaw", targetScene.camera.yaw);
+                        setPointHotspotValue("targetPitch", targetScene.camera.pitch);
+                        setPointHotspotValue("targetFov", targetScene.camera.fov);
+                      }}
+                    >
+                      Usar vista base
+                    </Button>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div className="space-y-1">
+                      <Label>Yaw</Label>
+                      <Input type="number" step={1} {...registerPointHotspot("targetYaw", { valueAsNumber: true })} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>Pitch</Label>
+                      <Input type="number" step={1} {...registerPointHotspot("targetPitch", { valueAsNumber: true })} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label>FOV</Label>
+                      <Input type="number" min={45} max={115} step={1} {...registerPointHotspot("targetFov", { valueAsNumber: true })} />
+                    </div>
+                  </div>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  <div className="space-y-1">
-                    <Label>Yaw</Label>
-                    <Input type="number" step={1} {...registerPointHotspot("targetYaw", { valueAsNumber: true })} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label>Pitch</Label>
-                    <Input type="number" step={1} {...registerPointHotspot("targetPitch", { valueAsNumber: true })} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label>FOV</Label>
-                    <Input type="number" min={45} max={115} step={1} {...registerPointHotspot("targetFov", { valueAsNumber: true })} />
-                  </div>
-                </div>
-              </div>
+              ) : null}
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex items-center justify-center rounded-md border border-sky-500/30 bg-sky-500/10 px-3 text-xs text-sky-300">
                   Cambios en vivo
