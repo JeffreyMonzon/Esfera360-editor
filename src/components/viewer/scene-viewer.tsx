@@ -1,21 +1,33 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, ClipboardPaste, Copy, Eye, Link2, Maximize, Minimize, Pencil, Plus, Redo2, RotateCcw, Route, Save, Trash2, Type, Undo2 } from "lucide-react";
+import { Check, ClipboardPaste, Copy, Eye, Link2, MapPin, Maximize, Minimize, Pencil, Plus, Redo2, RotateCcw, Route, Save, Trash2, Type, Undo2 } from "lucide-react";
+import { FloorPlanMarkerLayer } from "@/components/viewer/floor-plan-marker-layer";
 import { PolygonLayer } from "@/components/viewer/polygon-layer";
 import { PanoramaOverlayLayer } from "@/components/viewer/panorama-overlay-layer";
-import { useActiveScene, useActiveSceneHotspots, useActiveScenePolygons, useEditorStore } from "@/store/editor-store";
+import { useActiveScene, useActiveSceneFloorPlanMarkers, useActiveSceneHotspots, useActiveScenePolygons, useEditorStore } from "@/store/editor-store";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import type { PointHotspot } from "@/types/domain";
 import { yawPitchToNormalized, type PanoramaViewState } from "@/lib/panorama";
 
+const DEBUG_EDITOR_LOOP = true;
+
+function debugSceneViewer(label: string, payload?: Record<string, unknown>) {
+  if (!DEBUG_EDITOR_LOOP) return;
+  console.count(`[SceneViewer] ${label}`);
+  if (payload) {
+    console.debug(`[SceneViewer] ${label}`, payload);
+  }
+}
+
 export function SceneViewer() {
+  debugSceneViewer("render");
   const viewerWrapRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panoramaFrameRef = useRef<HTMLDivElement | null>(null);
   const aerialFrameRef = useRef<HTMLDivElement | null>(null);
   const pannellumViewerRef = useRef<PannellumViewer | null>(null);
   const editorModeRef = useRef<"edit" | "preview">("edit");
-  const toolModeRef = useRef<"select" | "polygon" | "polyline" | "hotspot" | "text">("select");
+  const toolModeRef = useRef<"select" | "polygon" | "polyline" | "hotspot" | "text" | "marker">("select");
   const persistedPanoramaCameraRef = useRef<{ yaw: number; pitch: number; fov: number } | null>(null);
   const prevSceneRef = useRef<{ id: string; thumbnailUrl: string } | null>(null);
   const coverFadeTimerRef = useRef<number | null>(null);
@@ -39,8 +51,10 @@ export function SceneViewer() {
   const activeScene = useActiveScene();
   const polygonIds = useActiveScenePolygons();
   const hotspotIds = useActiveSceneHotspots();
+  const floorPlanMarkerIds = useActiveSceneFloorPlanMarkers();
   const polygonMap = useEditorStore((state) => state.polygons);
   const hotspotMap = useEditorStore((state) => state.hotspots);
+  const floorPlanMarkerMap = useEditorStore((state) => state.floorPlanMarkers);
   const polygons = useMemo(
     () => polygonIds.map((id) => polygonMap[id]).filter(Boolean),
     [polygonIds, polygonMap]
@@ -48,6 +62,10 @@ export function SceneViewer() {
   const hotspots = useMemo(
     () => hotspotIds.map((id) => hotspotMap[id]).filter(Boolean),
     [hotspotIds, hotspotMap]
+  );
+  const floorPlanMarkers = useMemo(
+    () => floorPlanMarkerIds.map((id) => floorPlanMarkerMap[id]).filter(Boolean),
+    [floorPlanMarkerIds, floorPlanMarkerMap]
   );
   const selection = useEditorStore((state) => state.selection);
   const editorMode = useEditorStore((state) => state.editorMode);
@@ -72,6 +90,9 @@ export function SceneViewer() {
   const updatePolygonVertex = useEditorStore((state) => state.updatePolygonVertex);
   const movePolygon = useEditorStore((state) => state.movePolygon);
   const moveHotspot = useEditorStore((state) => state.moveHotspot);
+  const addFloorPlanMarker = useEditorStore((state) => state.addFloorPlanMarker);
+  const selectFloorPlanMarker = useEditorStore((state) => state.selectFloorPlanMarker);
+  const moveFloorPlanMarker = useEditorStore((state) => state.moveFloorPlanMarker);
   const startHotspotPlacement = useEditorStore((state) => state.startHotspotPlacement);
   const copySelected = useEditorStore((state) => state.copySelected);
   const pasteClipboard = useEditorStore((state) => state.pasteClipboard);
@@ -87,8 +108,22 @@ export function SceneViewer() {
   const localAssetsReady = useEditorStore((state) => state.localAssetsReady);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
+  debugSceneViewer("render-state", {
+    activeSceneId: activeScene?.id ?? null,
+    activeSceneType: activeScene?.type ?? null,
+    selectionType: selection.type,
+    selectionId: selection.id,
+    toolMode,
+    editorMode,
+    localAssetsReady,
+    floorPlanMarkerCount: floorPlanMarkers.length,
+  });
+
   // Preload all scene images into browser cache for instant transitions
   useEffect(() => {
+    debugSceneViewer("effect:preload-scenes", {
+      sceneCount: Object.keys(scenes).length,
+    });
     Object.values(scenes).forEach((scene) => {
       if (scene.imageUrl && !scene.imageUrl.startsWith("blob:")) {
         const img = new Image();
@@ -128,8 +163,18 @@ export function SceneViewer() {
 
   const selectedPolygonId = selection.type === "polygon" ? selection.id : null;
   const selectedHotspotId = selection.type === "hotspot" ? selection.id : null;
+  const selectedFloorPlanMarkerId = selection.type === "floorPlanMarker" ? selection.id : null;
   const draftPoints = draftPolygon && draftPolygon.sceneId === activeScene?.id ? draftPolygon.points : [];
   const canFinishDraft = toolMode === "polyline" ? draftPoints.length >= 2 : draftPoints.length >= 3;
+  const isPanoramaScene = activeScene?.type === "panorama360";
+
+  const onAddFloorPlanMarker = useCallback(
+    (point: { x: number; y: number }) => {
+      if (!activeScene || activeScene.type !== "aerialImage") return;
+      addFloorPlanMarker(activeScene.id, point);
+    },
+    [activeScene, addFloorPlanMarker]
+  );
 
   const getPanoramaViewState = useCallback((): PanoramaViewState | null => {
     const viewer = pannellumViewerRef.current;
@@ -147,10 +192,16 @@ export function SceneViewer() {
   }, []);
 
   useEffect(() => {
+    debugSceneViewer("effect:sync-editor-mode-ref", {
+      editorMode,
+    });
     editorModeRef.current = editorMode;
   }, [editorMode]);
 
   useEffect(() => {
+    debugSceneViewer("effect:sync-tool-mode-ref", {
+      toolMode,
+    });
     toolModeRef.current = toolMode;
   }, [toolMode]);
 
@@ -167,6 +218,13 @@ export function SceneViewer() {
   };
 
   useEffect(() => {
+    debugSceneViewer("effect:mount-panorama-viewer", {
+      activeSceneId: activeScene?.id ?? null,
+      activeSceneType: activeScene?.type ?? null,
+      imageUrl: activeScene?.imageUrl ?? null,
+      autoRotate: activeScene?.autoRotate ?? null,
+      projectAutoRotate: project.autoRotate ?? null,
+    });
     if (!containerRef.current || !activeScene || activeScene.type !== "panorama360") return;
     if (!window.pannellum) return;
 
@@ -311,6 +369,18 @@ export function SceneViewer() {
   }, [activeScene?.id, activeScene?.imageUrl, activeScene?.type, activeScene?.autoRotate, project.autoRotate, getPanoramaViewState, selectHotspot, selectPolygon, setSceneCamera]);
 
   useEffect(() => {
+    debugSceneViewer("effect:sync-aerial-view", {
+      activeSceneId: activeScene?.id ?? null,
+      activeSceneType: activeScene?.type ?? null,
+      cameraPanX: activeScene?.camera.panX ?? null,
+      cameraPanY: activeScene?.camera.panY ?? null,
+      cameraFov: activeScene?.camera.fov ?? null,
+      toolMode,
+      editorMode,
+      draftSceneId: draftPolygon?.sceneId ?? null,
+      aerialWidth: aerialSize.width,
+      aerialHeight: aerialSize.height,
+    });
     if (!aerialFrameRef.current || !activeScene || activeScene.type !== "aerialImage") return;
 
     setAerialView({
@@ -457,6 +527,7 @@ export function SceneViewer() {
   };
 
   useEffect(() => {
+    debugSceneViewer("effect:fullscreen-listener");
     const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);
@@ -537,6 +608,7 @@ export function SceneViewer() {
               </Button>
               {editorMode === "edit" && (
                 <>
+                  {isPanoramaScene && (
                   <Button
                     size="sm"
                     variant={toolMode === "polygon" ? "default" : "secondary"}
@@ -548,7 +620,8 @@ export function SceneViewer() {
                   >
                     <Plus className="h-4 w-4" />
                   </Button>
-                  {activeScene.type === "panorama360" && (
+                  )}
+                  {isPanoramaScene && (
                     <>
                       <Button
                         size="sm"
@@ -600,12 +673,23 @@ export function SceneViewer() {
                       </Button>
                     </>
                   )}
-                  {canFinishDraft && (
+                  {!isPanoramaScene && (
+                    <Button
+                      size="sm"
+                      variant={toolMode === "marker" ? "default" : "secondary"}
+                      onClick={() => setToolMode("marker")}
+                      title="Agregar marcador"
+                      aria-label="Agregar marcador"
+                    >
+                      <MapPin className="h-4 w-4" />
+                    </Button>
+                  )}
+                  {isPanoramaScene && canFinishDraft && (
                     <Button size="sm" variant="default" onClick={closePolygonDraft} title="Finalizar" aria-label="Finalizar">
                       <Check className="h-4 w-4" />
                     </Button>
                   )}
-                  {(toolMode === "polygon" || toolMode === "polyline" || toolMode === "hotspot" || toolMode === "text") && (
+                  {(toolMode === "marker" || (isPanoramaScene && (toolMode === "polygon" || toolMode === "polyline" || toolMode === "hotspot" || toolMode === "text"))) && (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -623,24 +707,28 @@ export function SceneViewer() {
                   <Button size="sm" variant="secondary" onClick={() => setToolMode("select")} title="Selección" aria-label="Selección">
                     <Save className="h-4 w-4" />
                   </Button>
-                  <Button size="sm" variant="secondary" onClick={undo} title="Deshacer" aria-label="Deshacer">
-                    <Undo2 className="h-4 w-4" />
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={redo} title="Rehacer" aria-label="Rehacer">
-                    <Redo2 className="h-4 w-4" />
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={copySelected} disabled={!selection.id} title="Copiar" aria-label="Copiar">
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={pasteClipboard} disabled={!clipboardItem} title="Pegar" aria-label="Pegar">
-                    <ClipboardPaste className="h-4 w-4" />
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={duplicateSelected} disabled={!selection.id} title="Duplicar" aria-label="Duplicar">
-                    <Copy className="h-4 w-4" />
-                  </Button>
-                  <Button size="sm" variant="secondary" onClick={deleteSelected} disabled={!selection.id} title="Eliminar" aria-label="Eliminar">
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
+                  {isPanoramaScene && (
+                    <>
+                      <Button size="sm" variant="secondary" onClick={undo} title="Deshacer" aria-label="Deshacer">
+                        <Undo2 className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={redo} title="Rehacer" aria-label="Rehacer">
+                        <Redo2 className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={copySelected} disabled={!selection.id} title="Copiar" aria-label="Copiar">
+                        <Copy className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={pasteClipboard} disabled={!clipboardItem} title="Pegar" aria-label="Pegar">
+                        <ClipboardPaste className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={duplicateSelected} disabled={!selection.id} title="Duplicar" aria-label="Duplicar">
+                        <Copy className="h-4 w-4" />
+                      </Button>
+                      <Button size="sm" variant="secondary" onClick={deleteSelected} disabled={!selection.id} title="Eliminar" aria-label="Eliminar">
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </>
+                  )}
                 </>
               )}
               <Button size="sm" variant="secondary" onClick={toggleFullscreen} title="Pantalla completa" aria-label="Pantalla completa">
@@ -708,14 +796,25 @@ export function SceneViewer() {
               selectedPolygonId={selectedPolygonId}
               draftPoints={draftPoints}
               editorMode={editorMode}
-              toolMode={toolMode === "hotspot" || toolMode === "text" || toolMode === "polyline" ? "select" : toolMode}
-              interactive
+              toolMode="select"
+              interactive={false}
               onAddDraftPoint={addDraftPolygonPoint}
               onSelectPolygon={selectPolygon}
               onUpdateVertex={updatePolygonVertex}
               onMovePolygon={movePolygon}
               onCheckpointHistory={checkpointHistory}
               getPointFromClient={getAerialPointFromClient}
+            />
+            <FloorPlanMarkerLayer
+              markers={floorPlanMarkers}
+              selectedMarkerId={selectedFloorPlanMarkerId}
+              editorMode={editorMode}
+              toolMode={toolMode === "marker" ? "marker" : "select"}
+              getPointFromClient={getAerialPointFromClient}
+              onAddMarker={onAddFloorPlanMarker}
+              onSelectMarker={selectFloorPlanMarker}
+              onMoveMarker={moveFloorPlanMarker}
+              onCheckpointHistory={checkpointHistory}
             />
           </div>
         </div>
@@ -730,7 +829,7 @@ export function SceneViewer() {
           selectedHotspotId={selectedHotspotId}
           draftPoints={draftPoints}
           editorMode={editorMode}
-          toolMode={toolMode}
+          toolMode={toolMode === "marker" ? "select" : toolMode}
           getPointFromClient={getPanoramaPointFromClient}
           onAddDraftPoint={addDraftPolygonPoint}
           onSelectPolygon={selectPolygon}

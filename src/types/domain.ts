@@ -199,6 +199,16 @@ export interface SceneConnection {
   destinationCamera?: CameraState;
 }
 
+export interface FloorPlanMarker {
+  id: string;
+  floorPlanSceneId: string;
+  targetSceneId: string;
+  x: number;
+  y: number;
+  icon?: string;
+  label?: string;
+}
+
 export interface Scene {
   id: string;
   name: string;

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ImageIcon, LoaderCircle, Orbit } from "lucide-react";
+import { FloorPlanMarkerLayer } from "@/components/viewer/floor-plan-marker-layer";
 import { PublicMediaOverlay, type PublicMediaOverlayState } from "@/components/public/public-media-overlay";
 import { PanoramaOverlayLayer } from "@/components/viewer/panorama-overlay-layer";
 import { PolygonLayer } from "@/components/viewer/polygon-layer";
-import type { ActionConfig, CameraState, Hotspot, ModalContent, PointHotspot, PolygonHotspot, Project, Scene, SceneConnection } from "@/types/domain";
+import type { ActionConfig, CameraState, FloorPlanMarker, Hotspot, ModalContent, PointHotspot, PolygonHotspot, Project, Scene, SceneConnection } from "@/types/domain";
 import { buildWhatsAppUrl, getEnabledActions, getTargetSceneIdFromActions, normalizeActionUrl } from "@/lib/action-runtime";
 import { yawPitchToNormalized, type PanoramaViewState } from "@/lib/panorama";
 
@@ -11,6 +12,7 @@ interface PublicTourViewerProps {
   scenes: Record<string, Scene>;
   polygons: Record<string, PolygonHotspot>;
   hotspots: Record<string, Hotspot>;
+  floorPlanMarkers: Record<string, FloorPlanMarker>;
   connections: SceneConnection[];
   modals: Record<string, ModalContent>;
   initialSceneId: string;
@@ -46,6 +48,7 @@ export function PublicTourViewer({
   scenes,
   polygons,
   hotspots,
+  floorPlanMarkers,
   connections,
   modals,
   initialSceneId,
@@ -67,6 +70,7 @@ export function PublicTourViewer({
   const [titleVisible, setTitleVisible] = useState(false);
   const [titleFading, setTitleFading] = useState(false);
   const [mediaOverlay, setMediaOverlay] = useState<PublicMediaOverlayState | null>(null);
+  const [floorPlanFrameSize, setFloorPlanFrameSize] = useState({ width: 0, height: 0 });
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panoramaFrameRef = useRef<HTMLDivElement | null>(null);
@@ -98,11 +102,40 @@ export function PublicTourViewer({
     () => (displayedScene ? displayedScene.hotspotIds.map((id) => hotspots[id]).filter(Boolean) : []),
     [displayedScene, hotspots]
   );
+  const sceneFloorPlanMarkers = useMemo(
+    () =>
+      displayedScene
+        ? Object.values(floorPlanMarkers).filter((marker) => marker.floorPlanSceneId === displayedScene.id)
+        : [],
+    [displayedScene, floorPlanMarkers]
+  );
 
   const getSceneCamera = useCallback(
     (scene: Scene) => sceneCameraOverrides[scene.id] || scene.camera,
     [sceneCameraOverrides]
   );
+
+  const floorPlanLayout = useMemo(() => {
+    if (!displayedScene || displayedScene.type !== "aerialImage" || !floorPlanFrameSize.width || !floorPlanFrameSize.height) {
+      return { width: 0, height: 0, left: 0, top: 0 };
+    }
+
+    const imageAspect = displayedScene.width / displayedScene.height || 1;
+    let width = floorPlanFrameSize.width;
+    let height = width / imageAspect;
+
+    if (height > floorPlanFrameSize.height) {
+      height = floorPlanFrameSize.height;
+      width = height * imageAspect;
+    }
+
+    return {
+      width,
+      height,
+      left: (floorPlanFrameSize.width - width) / 2,
+      top: (floorPlanFrameSize.height - height) / 2,
+    };
+  }, [displayedScene, floorPlanFrameSize.height, floorPlanFrameSize.width]);
 
   const warmSceneById = useCallback(
     async (sceneId: string) => {
@@ -226,6 +259,40 @@ export function PublicTourViewer({
       pitch: coords[0],
     };
   };
+
+  const getFloorPlanPointFromClient = useCallback((clientX: number, clientY: number) => {
+    const frame = containerRef.current;
+    if (!frame) return null;
+    const rect = frame.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return {
+      x: Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)),
+      y: Math.max(0, Math.min(1, (clientY - rect.top) / rect.height)),
+    };
+  }, []);
+
+  useEffect(() => {
+    if (displayedScene?.type !== "aerialImage") return;
+    const frame = containerRef.current;
+    if (!frame) return;
+
+    const syncSize = () => {
+      setFloorPlanFrameSize({
+        width: frame.clientWidth,
+        height: frame.clientHeight,
+      });
+    };
+
+    syncSize();
+    const observer = new ResizeObserver(syncSize);
+    observer.observe(frame);
+    window.addEventListener("resize", syncSize);
+
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", syncSize);
+    };
+  }, [displayedScene?.id, displayedScene?.type]);
 
   useEffect(() => {
     if (isBooting || !window.pannellum || !containerRef.current || pannellumViewerRef.current) return;
@@ -496,6 +563,16 @@ export function PublicTourViewer({
     [executeActions]
   );
 
+  const handleFloorPlanMarkerActivate = useCallback(
+    (marker: FloorPlanMarker) => {
+      if (!marker.targetSceneId || !scenes[marker.targetSceneId] || scenes[marker.targetSceneId].type !== "panorama360") {
+        return;
+      }
+      void requestSceneChange(marker.targetSceneId);
+    },
+    [requestSceneChange, scenes]
+  );
+
   const showNavBar = project?.showNavBar !== false && panoramaScenes.length > 1;
 
   if (!displayedScene) {
@@ -545,22 +622,42 @@ export function PublicTourViewer({
         </>
       ) : (
         <div className="relative h-full w-full overflow-hidden bg-slate-950">
-          <img src={displayedScene.imageUrl} alt={displayedScene.name} className="h-full w-full object-contain" />
-          {!isBooting && !isLoadingScene && (
-            <PolygonLayer
-              polygons={scenePolygons.filter((polygon) => (polygon.space || "aerial") !== "panorama")}
-              selectedPolygonId={null}
-              draftPoints={[]}
-              editorMode="preview"
-              toolMode="select"
-              interactive
-              onAddDraftPoint={() => {}}
-              onSelectPolygon={() => {}}
-              onUpdateVertex={() => {}}
-              onMovePolygon={() => {}}
-              onActivatePolygon={handlePolygonActivate}
-            />
-          )}
+          <div ref={containerRef} className="relative h-full w-full">
+            <div
+              className="absolute"
+              style={{
+                width: floorPlanLayout.width,
+                height: floorPlanLayout.height,
+                left: floorPlanLayout.left,
+                top: floorPlanLayout.top,
+              }}
+            >
+              <img src={displayedScene.imageUrl} alt={displayedScene.name} className="h-full w-full object-cover" />
+              <FloorPlanMarkerLayer
+                markers={sceneFloorPlanMarkers}
+                selectedMarkerId={null}
+                editorMode="preview"
+                toolMode="select"
+                getPointFromClient={getFloorPlanPointFromClient}
+                onActivateMarker={handleFloorPlanMarkerActivate}
+              />
+              {!isBooting && !isLoadingScene && (
+                <PolygonLayer
+                  polygons={scenePolygons.filter((polygon) => (polygon.space || "aerial") !== "panorama")}
+                  selectedPolygonId={null}
+                  draftPoints={[]}
+                  editorMode="preview"
+                  toolMode="select"
+                  interactive
+                  onAddDraftPoint={() => {}}
+                  onSelectPolygon={() => {}}
+                  onUpdateVertex={() => {}}
+                  onMovePolygon={() => {}}
+                  onActivatePolygon={handlePolygonActivate}
+                />
+              )}
+            </div>
+          </div>
         </div>
       )}
 

@@ -7,11 +7,21 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import type { ActionConfig, Hotspot, LotStatus, PointHotspot, PolygonHotspot } from "@/types/domain";
+import type { ActionConfig, FloorPlanMarker, Hotspot, LotStatus, PointHotspot, PolygonHotspot } from "@/types/domain";
 import { LayerPanel } from "@/components/editor/layer-panel";
 import { ActionBuilder } from "@/components/editor/action-builder";
 import { ModalManager } from "@/components/editor/modal-editor";
 import { uid } from "@/lib/utils";
+
+const DEBUG_EDITOR_LOOP = true;
+
+function debugRightPanel(label: string, payload?: Record<string, unknown>) {
+  if (!DEBUG_EDITOR_LOOP) return;
+  console.count(`[RightPanel] ${label}`);
+  if (payload) {
+    console.debug(`[RightPanel] ${label}`, payload);
+  }
+}
 
 function SliderInput({ label, value, min, max, step, onChange }: {
   label: string; value: number; min: number; max: number; step: number;
@@ -102,6 +112,12 @@ type TextHotspotFormValues = {
   fontWeight: number;
   opacity: number;
   glow: number;
+};
+
+type FloorPlanMarkerFormValues = {
+  label: string;
+  targetSceneId: string;
+  icon: string;
 };
 
 const statusOptions: LotStatus[] = ["disponible", "separado", "vendido", "bloqueado", "promocion"];
@@ -196,9 +212,12 @@ function updateExistingOpenSceneAction(
 }
 
 export function RightPanel({ onHide }: { onHide?: () => void }) {
+  debugRightPanel("render");
   const lastHydratedPolygonIdRef = useRef<string | null>(null);
   const lastHydratedPointHotspotIdRef = useRef<string | null>(null);
   const lastHydratedTextHotspotIdRef = useRef<string | null>(null);
+  const lastHydratedFloorPlanMarkerIdRef = useRef<string | null>(null);
+  const floorPlanMarkerEmptyHydratedRef = useRef(false);
   const polygonLiveHistoryRef = useRef<string | null>(null);
   const pointHotspotLiveHistoryRef = useRef<string | null>(null);
   const textHotspotLiveHistoryRef = useRef<string | null>(null);
@@ -209,8 +228,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   const scenes = useEditorStore((state) => state.scenes);
   const polygonsMap = useEditorStore((state) => state.polygons);
   const hotspotsMap = useEditorStore((state) => state.hotspots);
+  const floorPlanMarkersMap = useEditorStore((state) => state.floorPlanMarkers);
   const selectPolygon = useEditorStore((state) => state.selectPolygon);
   const selectHotspot = useEditorStore((state) => state.selectHotspot);
+  const selectFloorPlanMarker = useEditorStore((state) => state.selectFloorPlanMarker);
   const updatePolygon = useEditorStore((state) => state.updatePolygon);
   const duplicatePolygon = useEditorStore((state) => state.duplicatePolygon);
   const deletePolygon = useEditorStore((state) => state.deletePolygon);
@@ -222,6 +243,8 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   const setHotspotDestinationCamera = useEditorStore((state) => state.setHotspotDestinationCamera);
   const createLinearTourTemplate = useEditorStore((state) => state.createLinearTourTemplate);
   const removeHotspot = useEditorStore((state) => state.removeHotspot);
+  const updateFloorPlanMarker = useEditorStore((state) => state.updateFloorPlanMarker);
+  const removeFloorPlanMarker = useEditorStore((state) => state.removeFloorPlanMarker);
   const checkpointHistory = useEditorStore((state) => state.checkpointHistory);
   const toolMode = useEditorStore((state) => state.toolMode);
   const connections = useEditorStore((state) => state.connections);
@@ -238,6 +261,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     if (selection.type !== "hotspot" || !selection.id) return null;
     return hotspots.find((hotspot) => hotspot.id === selection.id) || null;
   }, [hotspots, selection.id, selection.type]);
+  const selectedFloorPlanMarker = useMemo(() => {
+    if (selection.type !== "floorPlanMarker" || !selection.id) return null;
+    return floorPlanMarkersMap[selection.id] ?? null;
+  }, [floorPlanMarkersMap, selection.id, selection.type]);
 
   const selectedHotspotConnection = useMemo(() => {
     if (!selectedHotspot || selectedHotspot.type !== "point") return null;
@@ -266,6 +293,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   //const setActiveTab = useEditorStore((state) => state.setActiveTab);
   const updateScene = (patch: Partial<typeof activeScene>) => {
     if (!activeScene) return;
+    debugRightPanel("action:updateScene", {
+      activeSceneId: activeScene.id,
+      patch,
+    });
     useEditorStore.setState((state) => ({
       scenes: {
         ...state.scenes,
@@ -274,6 +305,9 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     }));
   };
   const updateProject = (patch: Partial<typeof project>) => {
+    debugRightPanel("action:updateProject", {
+      patch,
+    });
     useEditorStore.setState((state) => ({
       project: { ...state.project, ...patch },
     }));
@@ -283,6 +317,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     if (!activeScene) return [];
     return Object.values(scenes).filter((scene) => scene.id !== activeScene.id);
   }, [activeScene, scenes]);
+  const floorPlanDestinationOptions = useMemo(
+    () => Object.values(scenes).filter((scene) => scene.type === "panorama360"),
+    [scenes]
+  );
 
   const { register, control, reset, handleSubmit, watch } = useForm<PolygonFormValues>({
     defaultValues: {
@@ -384,13 +422,28 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       glow: 0.12,
     },
   });
+  const {
+    register: registerFloorPlanMarker,
+    reset: resetFloorPlanMarker,
+    watch: watchFloorPlanMarker,
+  } = useForm<FloorPlanMarkerFormValues>({
+    defaultValues: {
+      label: "",
+      targetSceneId: "",
+      icon: "pin",
+    },
+  });
 
   const currentStatus = watch("status");
   const watchedPolygonValues = watch();
   const watchedPointHotspotValues = watchPointHotspot();
   const watchedTextHotspotValues = watchTextHotspot();
+  const watchedFloorPlanMarkerValues = watchFloorPlanMarker();
 
   useEffect(() => {
+    debugRightPanel("effect:hydrate-polygon-form", {
+      selectedPolygonId: selectedPolygon?.id ?? null,
+    });
     if (!selectedPolygon) {
       lastHydratedPolygonIdRef.current = null;
       polygonLiveHistoryRef.current = null;
@@ -433,10 +486,16 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [reset, selectedPolygon?.id]);
 
   useEffect(() => {
+    debugRightPanel("effect:reset-polygon-live-history", {
+      selectedPolygonId: selectedPolygon?.id ?? null,
+    });
     polygonLiveHistoryRef.current = null;
   }, [selectedPolygon?.id]);
 
   useEffect(() => {
+    debugRightPanel("effect:reset-link-form-when-no-destinations", {
+      destinationCount: destinationOptions.length,
+    });
     if (!destinationOptions.length) {
       resetLink({
         name: "",
@@ -456,6 +515,13 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   const watchedPointTargetSceneId = watchPointHotspot("targetSceneId");
   useEffect(() => {
+    debugRightPanel("effect:sync-point-target-camera-fields", {
+      selectedHotspotId: selectedHotspot?.id ?? null,
+      selectedHotspotType: selectedHotspot?.type ?? null,
+      selectedPointHasOpenSceneAction,
+      watchedPointTargetSceneId,
+      connectionTargetSceneId: selectedHotspotConnection?.toSceneId ?? null,
+    });
     if (!selectedHotspot || selectedHotspot.type !== "point" || !selectedPointHasOpenSceneAction) return;
     const targetScene = scenes[watchedPointTargetSceneId];
     if (!targetScene) return;
@@ -466,6 +532,12 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [scenes, selectedHotspot, selectedHotspotConnection?.toSceneId, selectedPointHasOpenSceneAction, setPointHotspotValue, watchedPointTargetSceneId]);
 
   useEffect(() => {
+    debugRightPanel("effect:hydrate-hotspot-forms", {
+      selectedHotspotId: selectedHotspot?.id ?? null,
+      selectedHotspotType: selectedHotspot?.type ?? null,
+      destinationCount: destinationOptions.length,
+      connectionTargetSceneId: selectedHotspotConnection?.toSceneId ?? null,
+    });
     if (!selectedHotspot) {
       lastHydratedPointHotspotIdRef.current = null;
       lastHydratedTextHotspotIdRef.current = null;
@@ -555,11 +627,74 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [destinationOptions, resetPointHotspot, resetTextHotspot, scenes, selectedHotspot?.id, selectedHotspot?.type, selectedHotspotConnection]);
 
   useEffect(() => {
+    debugRightPanel("effect:reset-hotspot-live-history", {
+      selectedHotspotId: selectedHotspot?.id ?? null,
+    });
     pointHotspotLiveHistoryRef.current = null;
     textHotspotLiveHistoryRef.current = null;
   }, [selectedHotspot?.id]);
 
   useEffect(() => {
+    debugRightPanel("effect:hydrate-floor-plan-marker-form", {
+      selectedFloorPlanMarkerId: selectedFloorPlanMarker?.id ?? null,
+      emptyHydrated: floorPlanMarkerEmptyHydratedRef.current,
+    });
+    if (!selectedFloorPlanMarker) {
+      if (floorPlanMarkerEmptyHydratedRef.current) {
+        return;
+      }
+
+      lastHydratedFloorPlanMarkerIdRef.current = null;
+      floorPlanMarkerEmptyHydratedRef.current = true;
+      resetFloorPlanMarker({
+        label: "",
+        targetSceneId: "",
+        icon: "pin",
+      });
+      return;
+    }
+
+    if (lastHydratedFloorPlanMarkerIdRef.current === selectedFloorPlanMarker.id) {
+      return;
+    }
+
+    floorPlanMarkerEmptyHydratedRef.current = false;
+    lastHydratedFloorPlanMarkerIdRef.current = selectedFloorPlanMarker.id;
+    resetFloorPlanMarker({
+      label: selectedFloorPlanMarker.label || "",
+      targetSceneId: selectedFloorPlanMarker.targetSceneId || "",
+      icon: selectedFloorPlanMarker.icon || "pin",
+    });
+  }, [resetFloorPlanMarker, selectedFloorPlanMarker?.id]);
+
+  useEffect(() => {
+    debugRightPanel("effect:sync-floor-plan-marker-live", {
+      selectedFloorPlanMarkerId: selectedFloorPlanMarker?.id ?? null,
+      watchedFloorPlanMarkerValues,
+    });
+    if (!selectedFloorPlanMarker) return;
+
+    const nextPatch: Partial<FloorPlanMarker> = {
+      label: watchedFloorPlanMarkerValues.label,
+      targetSceneId: watchedFloorPlanMarkerValues.targetSceneId,
+      icon: watchedFloorPlanMarkerValues.icon,
+    };
+
+    const unchanged =
+      (selectedFloorPlanMarker.label || "") === (nextPatch.label || "") &&
+      (selectedFloorPlanMarker.targetSceneId || "") === (nextPatch.targetSceneId || "") &&
+      (selectedFloorPlanMarker.icon || "pin") === (nextPatch.icon || "pin");
+
+    if (unchanged) return;
+
+    updateFloorPlanMarker(selectedFloorPlanMarker.id, nextPatch, { history: false });
+  }, [selectedFloorPlanMarker, updateFloorPlanMarker, watchedFloorPlanMarkerValues]);
+
+  useEffect(() => {
+    debugRightPanel("effect:sync-polygon-live", {
+      selectedPolygonId: selectedPolygon?.id ?? null,
+      watchedPolygonValues,
+    });
     if (!selectedPolygon) return;
     if (!hasOnlyFiniteNumbers([watchedPolygonValues.opacity, watchedPolygonValues.strokeWidth, watchedPolygonValues.glowOpacity])) return;
 
@@ -618,6 +753,12 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [checkpointHistory, scenes, selectedPolygon, updatePolygon, watchedPolygonValues]);
 
   useEffect(() => {
+    debugRightPanel("effect:sync-point-hotspot-live", {
+      selectedHotspotId: selectedHotspot?.id ?? null,
+      selectedHotspotType: selectedHotspot?.type ?? null,
+      watchedPointHotspotValues,
+      selectedPointHasOpenSceneAction,
+    });
     if (!selectedHotspot || selectedHotspot.type !== "point") return;
     if (
       !hasOnlyFiniteNumbers([
@@ -724,6 +865,11 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [checkpointHistory, scenes, selectedHotspot, selectedHotspotConnection, selectedPointHasOpenSceneAction, setHotspotDestinationCamera, updateHotspot, watchedPointHotspotValues]);
 
   useEffect(() => {
+    debugRightPanel("effect:sync-text-hotspot-live", {
+      selectedHotspotId: selectedHotspot?.id ?? null,
+      selectedHotspotType: selectedHotspot?.type ?? null,
+      watchedTextHotspotValues,
+    });
     if (!selectedHotspot || selectedHotspot.type !== "text") return;
     if (
       !hasOnlyFiniteNumbers([
@@ -946,6 +1092,18 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     !showLinkCreator &&
     !showTextCreator &&
     !isDrawingShape;
+  const isFloorPlanScene = activeScene?.type === "aerialImage";
+
+  debugRightPanel("render-state", {
+    activeSceneId: activeScene?.id ?? null,
+    activeSceneType: activeScene?.type ?? null,
+    selectionType: selection.type,
+    selectionId: selection.id,
+    selectedPolygonId: selectedPolygon?.id ?? null,
+    selectedHotspotId: selectedHotspot?.id ?? null,
+    selectedFloorPlanMarkerId: selectedFloorPlanMarker?.id ?? null,
+    toolMode,
+  });
 
   return (
     <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto border-l border-white/8 bg-[linear-gradient(180deg,rgba(255,255,255,0.08),rgba(255,255,255,0.03))] p-3 backdrop-blur-2xl">
@@ -971,7 +1129,18 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
           <CardTitle>Contexto</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2 text-sm text-slate-300">
-          {selection.type === "polygon" && selectedPolygon ? (
+          {isFloorPlanScene ? (
+            <>
+              <p className="font-semibold text-slate-100">
+                {selectedFloorPlanMarker?.label || activeScene?.name || "Floor Plan"}
+              </p>
+              <p className="text-xs text-slate-400">
+                {selectedFloorPlanMarker
+                  ? "Marcador seleccionado. Puedes cambiar su nombre, destino y eliminarlo desde este panel."
+                  : "Esta escena funciona como base de Floor Plan. Por ahora solo muestra la imagen 2D con zoom, pan y seleccion simple."}
+              </p>
+            </>
+          ) : selection.type === "polygon" && selectedPolygon ? (
             <>
               <p className="font-semibold text-slate-100">{selectedPolygon.name}</p>
               <p>{selectedPolygon.points.length} vértices</p>
@@ -1004,7 +1173,78 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </CardContent>
       </Card>
 
-      {activeScene && (
+      {isFloorPlanScene && (
+        <Card className="shrink-0">
+          <CardHeader>
+            <CardTitle>Modo Floor Plan</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm text-slate-300">
+            <p className="font-semibold text-slate-100">Editor simplificado activo</p>
+            <p className="text-xs text-slate-400">
+              Esta escena ya no se comporta como un segundo editor 360. En esta fase conserva imagen, zoom, pan y marcadores de navegacion.
+            </p>
+            <p className="text-xs text-slate-400">
+              Usa la herramienta Agregar marcador en el visor para colocar puntos que abran escenas Panorama 360.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {selectedFloorPlanMarker && isFloorPlanScene && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Marcador Floor Plan</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-3">
+            <div className="space-y-1">
+              <Label>Nombre</Label>
+              <Input {...registerFloorPlanMarker("label")} placeholder="Ej: Acceso principal" />
+            </div>
+            <div className="space-y-1">
+              <Label>Escena destino</Label>
+              <select
+                className="flex h-10 w-full rounded-md border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100"
+                {...registerFloorPlanMarker("targetSceneId")}
+              >
+                <option value="">Selecciona un panorama</option>
+                {floorPlanDestinationOptions.map((scene) => (
+                  <option key={scene.id} value={scene.id}>
+                    {scene.name}
+                  </option>
+                ))}
+              </select>
+              {!selectedFloorPlanMarker.targetSceneId ? (
+                <p className="text-[11px] text-amber-300">Este marcador aun no tiene panorama asociado.</p>
+              ) : null}
+            </div>
+            <div className="space-y-1">
+              <Label>Icono</Label>
+              <Select {...registerFloorPlanMarker("icon")}>
+                <option value="pin">Pin</option>
+              </Select>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => selectFloorPlanMarker(null)}
+              >
+                Deseleccionar
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => removeFloorPlanMarker(selectedFloorPlanMarker.id)}
+              >
+                <Trash2 className="h-4 w-4" />
+                Eliminar
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {activeScene && !isFloorPlanScene && (
         <Card className="min-h-0 shrink-0">
           <CardHeader className="flex-row items-center justify-between">
             <CardTitle className="flex items-center gap-1.5">
@@ -1027,7 +1267,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </Card>
       )}
 
-      {showLinkCreator && (
+      {showLinkCreator && !isFloorPlanScene && (
         <Card>
           <CardHeader>
             <CardTitle>Crear hotspot</CardTitle>
@@ -1123,7 +1363,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </Card>
       )}
 
-      {showTextCreator && (
+      {showTextCreator && !isFloorPlanScene && (
         <Card>
           <CardHeader>
             <CardTitle>Crear texto en la escena</CardTitle>
@@ -1210,7 +1450,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </Card>
       )}
 
-      {isDrawingShape && (
+      {isDrawingShape && !isFloorPlanScene && (
         <Card>
           <CardHeader>
             <CardTitle>{toolMode === "polyline" ? "Dibujando línea" : "Dibujando polígono"}</CardTitle>
@@ -1226,7 +1466,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </Card>
       )}
 
-      {showSceneTools && activeScene && (
+      {showSceneTools && activeScene && !isFloorPlanScene && (
         <Card>
           <CardHeader>
             <CardTitle>Escena activa</CardTitle>
@@ -1325,7 +1565,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </Card>
       )}
 
-      {selectedPolygon && (
+      {selectedPolygon && !isFloorPlanScene && (
         <Card>
           <CardHeader>
             <CardTitle>
@@ -1476,7 +1716,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </Card>
       )}
 
-      {selectedHotspot?.type === "point" && (
+      {selectedHotspot?.type === "point" && !isFloorPlanScene && (
         <Card>
           <CardHeader>
             <CardTitle>Propiedades hotspot</CardTitle>
@@ -1649,7 +1889,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
         </Card>
       )}
 
-      {selectedHotspot?.type === "text" && (
+      {selectedHotspot?.type === "text" && !isFloorPlanScene && (
         <Card>
           <CardHeader>
             <CardTitle>Propiedades texto</CardTitle>
@@ -1768,6 +2008,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
       )}
 
       {/* Modal Manager — always visible at bottom */}
+      {!isFloorPlanScene && (
       <Card className="shrink-0">
         <CardHeader>
           <CardTitle className="flex items-center gap-1.5 text-sm">
@@ -1779,6 +2020,7 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
           <ModalManager />
         </CardContent>
       </Card>
+      )}
     </aside>
   );
 }

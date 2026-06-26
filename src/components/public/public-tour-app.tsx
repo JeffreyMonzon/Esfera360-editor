@@ -71,6 +71,7 @@ export function PublicTourApp({ projectId }: PublicTourAppProps) {
       scenes={payload.scenes}
       polygons={payload.polygons}
       hotspots={payload.hotspots}
+      floorPlanMarkers={payload.floorPlanMarkers ?? {}}
       connections={payload.connections}
       modals={payload.modals ?? {}}
       initialSceneId={initialSceneId}

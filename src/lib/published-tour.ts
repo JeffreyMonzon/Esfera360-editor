@@ -1,10 +1,11 @@
-import type { Hotspot, Lot, ModalContent, PolygonHotspot, Project, Scene, SceneConnection, SceneOverlay } from "../types/domain.js";
+import type { FloorPlanMarker, Hotspot, Lot, ModalContent, PolygonHotspot, Project, Scene, SceneConnection, SceneOverlay } from "../types/domain.js";
 
 interface ProjectSnapshotData {
   project: Project;
   scenes: Record<string, Scene>;
   polygons: Record<string, PolygonHotspot>;
   hotspots: Record<string, Hotspot>;
+  floorPlanMarkers?: Record<string, FloorPlanMarker>;
   sceneOverlays: Record<string, SceneOverlay>;
   lots: Record<string, Lot>;
   connections: SceneConnection[];

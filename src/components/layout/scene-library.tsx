@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 
 const sceneTypeLabel: Record<SceneType, string> = {
   panorama360: "Panorama 360",
-  aerialImage: "Imagen aerea",
+  aerialImage: "Floor Plan",
 };
 
 export function SceneLibrary({ onHide }: { onHide?: () => void }) {
@@ -222,7 +222,7 @@ export function SceneLibrary({ onHide }: { onHide?: () => void }) {
           <Select value={sceneFilter} onChange={(event) => setSceneFilter(event.target.value as SceneType | "all")}>
             <option value="all">Todas</option>
             <option value="panorama360">Panorama 360</option>
-            <option value="aerialImage">Imagen aerea</option>
+            <option value="aerialImage">Floor Plan</option>
           </Select>
         </CardContent>
       </Card>

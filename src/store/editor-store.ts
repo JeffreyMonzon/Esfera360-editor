@@ -5,6 +5,7 @@ import type {
   CameraState,
   EditorMode,
   EditorTab,
+  FloorPlanMarker,
   Hotspot,
   HotspotPreset,
   ImageHotspot,
@@ -26,7 +27,17 @@ import { deleteSceneAsset, EDITOR_PERSIST_KEY, getSceneAsset, saveSceneAsset } f
 import type { CloudProjectPayload, PublishedTourPayload } from "@/lib/published-tour";
 import { nowIso, uid } from "@/lib/utils";
 
-type ToolMode = "select" | "polygon" | "polyline" | "hotspot" | "text";
+const DEBUG_EDITOR_LOOP = true;
+
+function debugEditorStore(label: string, payload?: Record<string, unknown>) {
+  if (!DEBUG_EDITOR_LOOP) return;
+  console.count(`[EditorStore] ${label}`);
+  if (payload) {
+    console.debug(`[EditorStore] ${label}`, payload);
+  }
+}
+
+type ToolMode = "select" | "polygon" | "polyline" | "hotspot" | "text" | "marker";
 type PlaceableHotspot = PointHotspot | TextHotspot | ImageHotspot;
 
 interface ClipboardItem {
@@ -43,7 +54,7 @@ interface DraftPolygonState {
 }
 
 interface EditorSelection {
-  type: "scene" | "polygon" | "overlay" | "hotspot" | "lot" | null;
+  type: "scene" | "polygon" | "overlay" | "hotspot" | "lot" | "floorPlanMarker" | null;
   id: string | null;
 }
 
@@ -81,6 +92,7 @@ interface HistorySnapshot {
   scenes: Record<string, Scene>;
   polygons: Record<string, PolygonHotspot>;
   hotspots: Record<string, Hotspot>;
+  floorPlanMarkers: Record<string, FloorPlanMarker>;
   sceneOverlays: Record<string, SceneOverlay>;
   lots: Record<string, Lot>;
   connections: SceneConnection[];
@@ -98,6 +110,7 @@ export interface EditorStore {
   scenes: Record<string, Scene>;
   polygons: Record<string, PolygonHotspot>;
   hotspots: Record<string, Hotspot>;
+  floorPlanMarkers: Record<string, FloorPlanMarker>;
   sceneOverlays: Record<string, SceneOverlay>;
   lots: Record<string, Lot>;
   connections: SceneConnection[];
@@ -149,6 +162,12 @@ export interface EditorStore {
   createLinearTourTemplate: () => void;
   removeHotspot: (hotspotId: string) => void;
 
+  addFloorPlanMarker: (floorPlanSceneId: string, point: PolygonPoint) => string | null;
+  selectFloorPlanMarker: (markerId: string | null) => void;
+  updateFloorPlanMarker: (markerId: string, patch: Partial<FloorPlanMarker>, options?: { history?: boolean }) => void;
+  moveFloorPlanMarker: (markerId: string, point: PolygonPoint) => void;
+  removeFloorPlanMarker: (markerId: string) => void;
+
   startPolygonDraft: (options?: { shape?: "polygon" | "polyline"; space?: "aerial" | "panorama" }) => void;
   addDraftPolygonPoint: (point: PolygonPoint) => void;
   cancelPolygonDraft: () => void;
@@ -191,6 +210,7 @@ interface PersistedEditorState {
   scenes: Record<string, Scene>;
   polygons: Record<string, PolygonHotspot>;
   hotspots: Record<string, Hotspot>;
+  floorPlanMarkers: Record<string, FloorPlanMarker>;
   sceneOverlays: Record<string, SceneOverlay>;
   lots: Record<string, Lot>;
   connections: SceneConnection[];
@@ -504,6 +524,7 @@ function createPersistedDefaults(): PersistedEditorState {
     scenes: {},
     polygons: {},
     hotspots: {},
+    floorPlanMarkers: {},
     sceneOverlays: {},
     lots: {},
     connections: [],
@@ -537,6 +558,24 @@ function sanitizePersistedState(rawState?: Partial<PersistedEditorState>): Persi
     Object.entries(rawState.hotspots ?? {})
       .filter(([, hotspot]) => validSceneIds.has(hotspot.sceneId))
       .map(([hotspotId, hotspot]) => [hotspotId, sanitizeNavigationReferences(hotspot, validSceneIds)])
+  );
+  const floorPlanMarkers = Object.fromEntries(
+    Object.entries(rawState.floorPlanMarkers ?? {})
+      .filter(([, marker]) => validSceneIds.has(marker.floorPlanSceneId))
+      .map(([markerId, marker]) => [
+        markerId,
+        {
+          ...marker,
+          x: normalizePoint({ x: marker.x, y: marker.y }).x,
+          y: normalizePoint({ x: marker.x, y: marker.y }).y,
+          targetSceneId:
+            marker.targetSceneId &&
+            validSceneIds.has(marker.targetSceneId) &&
+            scenes[marker.targetSceneId]?.type === "panorama360"
+              ? marker.targetSceneId
+              : "",
+        },
+      ])
   );
   const sceneOverlays = Object.fromEntries(
     Object.entries(rawState.sceneOverlays ?? {}).filter(([, overlay]) => validSceneIds.has(overlay.sceneId))
@@ -573,6 +612,7 @@ function sanitizePersistedState(rawState?: Partial<PersistedEditorState>): Persi
     scenes: normalizedScenes,
     polygons,
     hotspots,
+    floorPlanMarkers,
     sceneOverlays,
     lots: rawState.lots ?? {},
     connections: (rawState.connections ?? []).filter(
@@ -591,7 +631,12 @@ function sanitizePersistedState(rawState?: Partial<PersistedEditorState>): Persi
     pendingHotspot: null,
     pendingText: null,
     selection:
-      rawState.selection && rawState.selection.id
+      rawState.selection &&
+      rawState.selection.id &&
+      ((rawState.selection.type === "polygon" && rawState.selection.id in polygons) ||
+        (rawState.selection.type === "hotspot" && rawState.selection.id in hotspots) ||
+        (rawState.selection.type === "floorPlanMarker" && rawState.selection.id in floorPlanMarkers) ||
+        (rawState.selection.type === "scene" && rawState.selection.id in normalizedScenes))
         ? rawState.selection
         : {
             type: "scene",
@@ -606,6 +651,7 @@ function captureHistorySnapshot(state: EditorStore): HistorySnapshot {
     scenes: state.scenes,
     polygons: state.polygons,
     hotspots: state.hotspots,
+    floorPlanMarkers: state.floorPlanMarkers,
     sceneOverlays: state.sceneOverlays,
     lots: state.lots,
     connections: state.connections,
@@ -633,6 +679,7 @@ export const useEditorStore = create<EditorStore>()(
       scenes: defaults.scenes,
       polygons: defaults.polygons,
       hotspots: {},
+      floorPlanMarkers: {},
       sceneOverlays: {},
       lots: {},
       connections: [],
@@ -681,11 +728,18 @@ export const useEditorStore = create<EditorStore>()(
           project: { ...state.project, updatedAt: nowIso() },
         })),
       importProjectSnapshot: (payload) => {
+        debugEditorStore("action:importProjectSnapshot", {
+          sceneCount: Object.keys(payload.scenes).length,
+          polygonCount: Object.keys(payload.polygons).length,
+          hotspotCount: Object.keys(payload.hotspots).length,
+          floorPlanMarkerCount: Object.keys(payload.floorPlanMarkers ?? {}).length,
+        });
         const sanitized = sanitizePersistedState({
           project: payload.project,
           scenes: payload.scenes,
           polygons: payload.polygons,
           hotspots: payload.hotspots,
+          floorPlanMarkers: payload.floorPlanMarkers ?? {},
           sceneOverlays: payload.sceneOverlays,
           lots: payload.lots,
           connections: payload.connections,
@@ -713,6 +767,9 @@ export const useEditorStore = create<EditorStore>()(
       },
       normalizeSceneTypes: () =>
         set((state) => {
+          debugEditorStore("action:normalizeSceneTypes", {
+            sceneCount: Object.keys(state.scenes).length,
+          });
           const nextScenes = Object.fromEntries(
             Object.entries(state.scenes).map(([sceneId, scene]) => [
               sceneId,
@@ -728,6 +785,9 @@ export const useEditorStore = create<EditorStore>()(
           };
         }),
       bootstrapSceneLibrary: async () => {
+        debugEditorStore("action:bootstrapSceneLibrary:start", {
+          sceneCount: Object.keys(get().scenes).length,
+        });
         set({ localAssetsReady: false });
         const localScenes = Object.entries(get().scenes).filter(([, scene]) => {
           if (!scene.localAssetId) return false;
@@ -740,6 +800,7 @@ export const useEditorStore = create<EditorStore>()(
         });
 
         if (!localScenes.length) {
+          debugEditorStore("action:bootstrapSceneLibrary:no-local-scenes");
           set({ localAssetsReady: true });
           return;
         }
@@ -762,11 +823,15 @@ export const useEditorStore = create<EditorStore>()(
         );
 
         if (!objectUrlCache.size) {
+          debugEditorStore("action:bootstrapSceneLibrary:no-restored-urls");
           set({ localAssetsReady: true });
           return;
         }
 
         set((state) => {
+          debugEditorStore("action:bootstrapSceneLibrary:apply-restored-urls", {
+            restoredCount: objectUrlCache.size,
+          });
           let changed = false;
           const nextScenes = { ...state.scenes };
 
@@ -859,6 +924,20 @@ export const useEditorStore = create<EditorStore>()(
           draftPolygon: null,
           pendingHotspot: null,
           toolMode: "select",
+        }),
+
+      selectFloorPlanMarker: (markerId) =>
+        set((state) => {
+          debugEditorStore("action:selectFloorPlanMarker", {
+            markerId,
+            activeSceneId: state.activeSceneId,
+            previousSelectionType: state.selection.type,
+            previousSelectionId: state.selection.id,
+          });
+          return {
+            selection: markerId ? { type: "floorPlanMarker", id: markerId } : { type: "scene", id: state.activeSceneId },
+            toolMode: "select",
+          };
         }),
 
       setSceneCamera: (sceneId, camera) =>
@@ -955,6 +1034,7 @@ export const useEditorStore = create<EditorStore>()(
         const nextScenes = { ...state.scenes };
         const nextPolygons = { ...state.polygons };
         const nextHotspots = { ...state.hotspots };
+        const nextFloorPlanMarkers = { ...state.floorPlanMarkers };
         const nextSceneOverlays = { ...state.sceneOverlays };
         const removed = nextScenes[sceneId];
         if (!removed) return;
@@ -974,6 +1054,19 @@ export const useEditorStore = create<EditorStore>()(
         removed.overlayIds.forEach((overlayId) => {
           delete nextSceneOverlays[overlayId];
         });
+        for (const markerId of Object.keys(nextFloorPlanMarkers)) {
+          const marker = nextFloorPlanMarkers[markerId];
+          if (marker.floorPlanSceneId === sceneId) {
+            delete nextFloorPlanMarkers[markerId];
+            continue;
+          }
+          if (marker.targetSceneId === sceneId) {
+            nextFloorPlanMarkers[markerId] = {
+              ...marker,
+              targetSceneId: "",
+            };
+          }
+        }
         delete nextScenes[sceneId];
 
         for (const hotspotId of Object.keys(nextHotspots)) {
@@ -991,6 +1084,7 @@ export const useEditorStore = create<EditorStore>()(
           scenes: nextScenes,
           polygons: nextPolygons,
           hotspots: nextHotspots,
+          floorPlanMarkers: nextFloorPlanMarkers,
           sceneOverlays: nextSceneOverlays,
           connections: state.connections.filter(
             (connection) => connection.fromSceneId !== sceneId && connection.toSceneId !== sceneId
@@ -1011,6 +1105,161 @@ export const useEditorStore = create<EditorStore>()(
             console.error(`No se pudo limpiar el asset local ${orphanedLocalAssetId}.`, error);
           });
         }
+      },
+
+      addFloorPlanMarker: (floorPlanSceneId, point) => {
+        debugEditorStore("action:addFloorPlanMarker:start", {
+          floorPlanSceneId,
+          point,
+        });
+        const scene = get().scenes[floorPlanSceneId];
+        if (!scene || scene.type !== "aerialImage") return null;
+
+        pushHistory();
+        const markerId = uid("fp-marker");
+        const normalizedPoint = normalizePoint(point);
+        debugEditorStore("action:addFloorPlanMarker:commit", {
+          markerId,
+          floorPlanSceneId,
+          normalizedPoint,
+        });
+        set((state) => ({
+          floorPlanMarkers: {
+            ...state.floorPlanMarkers,
+            [markerId]: {
+              id: markerId,
+              floorPlanSceneId,
+              targetSceneId: "",
+              x: normalizedPoint.x,
+              y: normalizedPoint.y,
+              icon: "pin",
+              label: "Nuevo marcador",
+            },
+          },
+          selection: { type: "floorPlanMarker", id: markerId },
+          toolMode: "select",
+        }));
+
+        return markerId;
+      },
+
+      updateFloorPlanMarker: (markerId, patch, options) => {
+        set((state) => {
+          debugEditorStore("action:updateFloorPlanMarker", {
+            markerId,
+            patch,
+            history: options?.history ?? null,
+          });
+          const marker = state.floorPlanMarkers[markerId];
+          if (!marker) return state;
+
+          const nextPoint = normalizePoint({
+            x: patch.x ?? marker.x,
+            y: patch.y ?? marker.y,
+          });
+          const targetSceneId =
+            patch.targetSceneId !== undefined
+              ? patch.targetSceneId && state.scenes[patch.targetSceneId]?.type === "panorama360"
+                ? patch.targetSceneId
+                : ""
+              : marker.targetSceneId;
+          const nextLabel = patch.label ?? marker.label;
+          const nextIcon = patch.icon ?? marker.icon;
+
+          const unchanged =
+            marker.x === nextPoint.x &&
+            marker.y === nextPoint.y &&
+            (marker.targetSceneId || "") === (targetSceneId || "") &&
+            (marker.label || "") === (nextLabel || "") &&
+            (marker.icon || "") === (nextIcon || "");
+
+          if (unchanged) {
+            debugEditorStore("action:updateFloorPlanMarker:unchanged", {
+              markerId,
+            });
+            return state;
+          }
+
+          const shouldTrackHistory = options?.history !== false;
+          if (shouldTrackHistory) {
+            return {
+              historyPast: [...state.historyPast, captureHistorySnapshot(state)].slice(-HISTORY_LIMIT),
+              historyFuture: [],
+              floorPlanMarkers: {
+                ...state.floorPlanMarkers,
+                [markerId]: {
+                  ...marker,
+                  ...patch,
+                  x: nextPoint.x,
+                  y: nextPoint.y,
+                  targetSceneId,
+                  label: nextLabel,
+                  icon: nextIcon,
+                },
+              },
+            };
+          }
+
+          return {
+            floorPlanMarkers: {
+              ...state.floorPlanMarkers,
+              [markerId]: {
+                ...marker,
+                ...patch,
+                x: nextPoint.x,
+                y: nextPoint.y,
+                targetSceneId,
+                label: nextLabel,
+                icon: nextIcon,
+              },
+            },
+          };
+        });
+      },
+
+      moveFloorPlanMarker: (markerId, point) => {
+        set((state) => {
+          debugEditorStore("action:moveFloorPlanMarker", {
+            markerId,
+            point,
+          });
+          const marker = state.floorPlanMarkers[markerId];
+          if (!marker) return state;
+          const normalizedPoint = normalizePoint(point);
+          return {
+            floorPlanMarkers: {
+              ...state.floorPlanMarkers,
+              [markerId]: {
+                ...marker,
+                x: normalizedPoint.x,
+                y: normalizedPoint.y,
+              },
+            },
+          };
+        });
+      },
+
+      removeFloorPlanMarker: (markerId) => {
+        debugEditorStore("action:removeFloorPlanMarker:start", {
+          markerId,
+        });
+        pushHistory();
+        set((state) => {
+          debugEditorStore("action:removeFloorPlanMarker:commit", {
+            markerId,
+            selectedMarkerId: state.selection.type === "floorPlanMarker" ? state.selection.id : null,
+          });
+          if (!state.floorPlanMarkers[markerId]) return state;
+          const nextMarkers = { ...state.floorPlanMarkers };
+          delete nextMarkers[markerId];
+          return {
+            floorPlanMarkers: nextMarkers,
+            selection:
+              state.selection.type === "floorPlanMarker" && state.selection.id === markerId
+                ? { type: "scene", id: state.activeSceneId }
+                : state.selection,
+          };
+        });
       },
 
       moveScene: (sceneId, direction) => {
@@ -1754,12 +2003,15 @@ export const useEditorStore = create<EditorStore>()(
       },
 
       deleteSelected: () => {
-        const { selection, deletePolygon, removeHotspot } = get();
+        const { selection, deletePolygon, removeHotspot, removeFloorPlanMarker } = get();
         if (selection.type === "polygon" && selection.id) {
           deletePolygon(selection.id);
         }
         if (selection.type === "hotspot" && selection.id) {
           removeHotspot(selection.id);
+        }
+        if (selection.type === "floorPlanMarker" && selection.id) {
+          removeFloorPlanMarker(selection.id);
         }
       },
       checkpointHistory: () => {
@@ -1928,6 +2180,7 @@ export const useEditorStore = create<EditorStore>()(
           scenes: state.scenes,
           polygons: state.polygons,
           hotspots: state.hotspots,
+          floorPlanMarkers: state.floorPlanMarkers,
           sceneOverlays: state.sceneOverlays,
           lots: state.lots,
           connections: state.connections,
@@ -1967,6 +2220,15 @@ export function useActiveSceneHotspots() {
     const scene = state.scenes[state.activeSceneId];
     if (!scene) return EMPTY_IDS;
     return scene.hotspotIds;
+  });
+}
+
+export function useActiveSceneFloorPlanMarkers() {
+  return useEditorStore((state) => {
+    if (!state.activeSceneId) return EMPTY_IDS;
+    return Object.values(state.floorPlanMarkers)
+      .filter((marker) => marker.floorPlanSceneId === state.activeSceneId)
+      .map((marker) => marker.id);
   });
 }
 
