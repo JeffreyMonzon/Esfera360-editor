@@ -2,16 +2,6 @@ import { useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent
 import { MapPin } from "lucide-react";
 import type { EditorMode, FloorPlanMarker, PolygonPoint } from "@/types/domain";
 
-const DEBUG_EDITOR_LOOP = true;
-
-function debugFloorPlanMarkerLayer(label: string, payload?: Record<string, unknown>) {
-  if (!DEBUG_EDITOR_LOOP) return;
-  console.count(`[FloorPlanMarkerLayer] ${label}`);
-  if (payload) {
-    console.debug(`[FloorPlanMarkerLayer] ${label}`, payload);
-  }
-}
-
 interface FloorPlanMarkerLayerProps {
   markers: FloorPlanMarker[];
   selectedMarkerId: string | null;
@@ -48,22 +38,10 @@ export function FloorPlanMarkerLayer({
   onActivateMarker,
   onCheckpointHistory,
 }: FloorPlanMarkerLayerProps) {
-  debugFloorPlanMarkerLayer("render", {
-    markerCount: markers.length,
-    selectedMarkerId,
-    editorMode,
-    toolMode,
-    interactive,
-  });
   const layerRef = useRef<HTMLDivElement | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
 
   const handleLayerPointerDown: PointerEventHandler<HTMLDivElement> = (event) => {
-    debugFloorPlanMarkerLayer("event:layer-pointer-down", {
-      editorMode,
-      toolMode,
-      interactive,
-    });
     if (!interactive) return;
     if (event.target !== layerRef.current) return;
 
@@ -81,10 +59,6 @@ export function FloorPlanMarkerLayer({
   };
 
   const handleLayerPointerMove: PointerEventHandler<HTMLDivElement> = (event) => {
-    debugFloorPlanMarkerLayer("event:layer-pointer-move", {
-      dragMarkerId: dragState?.markerId ?? null,
-      editorMode,
-    });
     if (!dragState || editorMode !== "edit") return;
     const point = getPointFromClient(event.clientX, event.clientY);
     if (!point) return;
@@ -92,9 +66,6 @@ export function FloorPlanMarkerLayer({
   };
 
   const handleLayerPointerUp: PointerEventHandler<HTMLDivElement> = () => {
-    debugFloorPlanMarkerLayer("event:layer-pointer-up", {
-      dragMarkerId: dragState?.markerId ?? null,
-    });
     setDragState(null);
   };
 
@@ -121,11 +92,6 @@ export function FloorPlanMarkerLayer({
               top: `${marker.y * 100}%`,
             }}
             onPointerDown={(event) => {
-              debugFloorPlanMarkerLayer("event:marker-pointer-down", {
-                markerId: marker.id,
-                editorMode,
-                toolMode,
-              });
               stopEvent(event);
               if (editorMode === "edit") {
                 onSelectMarker?.(marker.id);
@@ -134,11 +100,6 @@ export function FloorPlanMarkerLayer({
               }
             }}
             onClick={(event) => {
-              debugFloorPlanMarkerLayer("event:marker-click", {
-                markerId: marker.id,
-                editorMode,
-                toolMode,
-              });
               stopEvent(event);
               if (editorMode === "preview") {
                 onActivateMarker?.(marker);

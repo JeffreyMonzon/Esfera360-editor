@@ -13,16 +13,6 @@ import { ActionBuilder } from "@/components/editor/action-builder";
 import { ModalManager } from "@/components/editor/modal-editor";
 import { uid } from "@/lib/utils";
 
-const DEBUG_EDITOR_LOOP = true;
-
-function debugRightPanel(label: string, payload?: Record<string, unknown>) {
-  if (!DEBUG_EDITOR_LOOP) return;
-  console.count(`[RightPanel] ${label}`);
-  if (payload) {
-    console.debug(`[RightPanel] ${label}`, payload);
-  }
-}
-
 function SliderInput({ label, value, min, max, step, onChange }: {
   label: string; value: number; min: number; max: number; step: number;
   onChange: (v: number) => void;
@@ -212,7 +202,6 @@ function updateExistingOpenSceneAction(
 }
 
 export function RightPanel({ onHide }: { onHide?: () => void }) {
-  debugRightPanel("render");
   const lastHydratedPolygonIdRef = useRef<string | null>(null);
   const lastHydratedPointHotspotIdRef = useRef<string | null>(null);
   const lastHydratedTextHotspotIdRef = useRef<string | null>(null);
@@ -293,10 +282,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   //const setActiveTab = useEditorStore((state) => state.setActiveTab);
   const updateScene = (patch: Partial<typeof activeScene>) => {
     if (!activeScene) return;
-    debugRightPanel("action:updateScene", {
-      activeSceneId: activeScene.id,
-      patch,
-    });
     useEditorStore.setState((state) => ({
       scenes: {
         ...state.scenes,
@@ -305,9 +290,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     }));
   };
   const updateProject = (patch: Partial<typeof project>) => {
-    debugRightPanel("action:updateProject", {
-      patch,
-    });
     useEditorStore.setState((state) => ({
       project: { ...state.project, ...patch },
     }));
@@ -441,9 +423,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   const watchedFloorPlanMarkerValues = watchFloorPlanMarker();
 
   useEffect(() => {
-    debugRightPanel("effect:hydrate-polygon-form", {
-      selectedPolygonId: selectedPolygon?.id ?? null,
-    });
     if (!selectedPolygon) {
       lastHydratedPolygonIdRef.current = null;
       polygonLiveHistoryRef.current = null;
@@ -486,16 +465,10 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [reset, selectedPolygon?.id]);
 
   useEffect(() => {
-    debugRightPanel("effect:reset-polygon-live-history", {
-      selectedPolygonId: selectedPolygon?.id ?? null,
-    });
     polygonLiveHistoryRef.current = null;
   }, [selectedPolygon?.id]);
 
   useEffect(() => {
-    debugRightPanel("effect:reset-link-form-when-no-destinations", {
-      destinationCount: destinationOptions.length,
-    });
     if (!destinationOptions.length) {
       resetLink({
         name: "",
@@ -515,13 +488,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
 
   const watchedPointTargetSceneId = watchPointHotspot("targetSceneId");
   useEffect(() => {
-    debugRightPanel("effect:sync-point-target-camera-fields", {
-      selectedHotspotId: selectedHotspot?.id ?? null,
-      selectedHotspotType: selectedHotspot?.type ?? null,
-      selectedPointHasOpenSceneAction,
-      watchedPointTargetSceneId,
-      connectionTargetSceneId: selectedHotspotConnection?.toSceneId ?? null,
-    });
     if (!selectedHotspot || selectedHotspot.type !== "point" || !selectedPointHasOpenSceneAction) return;
     const targetScene = scenes[watchedPointTargetSceneId];
     if (!targetScene) return;
@@ -532,12 +498,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [scenes, selectedHotspot, selectedHotspotConnection?.toSceneId, selectedPointHasOpenSceneAction, setPointHotspotValue, watchedPointTargetSceneId]);
 
   useEffect(() => {
-    debugRightPanel("effect:hydrate-hotspot-forms", {
-      selectedHotspotId: selectedHotspot?.id ?? null,
-      selectedHotspotType: selectedHotspot?.type ?? null,
-      destinationCount: destinationOptions.length,
-      connectionTargetSceneId: selectedHotspotConnection?.toSceneId ?? null,
-    });
     if (!selectedHotspot) {
       lastHydratedPointHotspotIdRef.current = null;
       lastHydratedTextHotspotIdRef.current = null;
@@ -627,18 +587,11 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [destinationOptions, resetPointHotspot, resetTextHotspot, scenes, selectedHotspot?.id, selectedHotspot?.type, selectedHotspotConnection]);
 
   useEffect(() => {
-    debugRightPanel("effect:reset-hotspot-live-history", {
-      selectedHotspotId: selectedHotspot?.id ?? null,
-    });
     pointHotspotLiveHistoryRef.current = null;
     textHotspotLiveHistoryRef.current = null;
   }, [selectedHotspot?.id]);
 
   useEffect(() => {
-    debugRightPanel("effect:hydrate-floor-plan-marker-form", {
-      selectedFloorPlanMarkerId: selectedFloorPlanMarker?.id ?? null,
-      emptyHydrated: floorPlanMarkerEmptyHydratedRef.current,
-    });
     if (!selectedFloorPlanMarker) {
       if (floorPlanMarkerEmptyHydratedRef.current) {
         return;
@@ -668,10 +621,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [resetFloorPlanMarker, selectedFloorPlanMarker?.id]);
 
   useEffect(() => {
-    debugRightPanel("effect:sync-floor-plan-marker-live", {
-      selectedFloorPlanMarkerId: selectedFloorPlanMarker?.id ?? null,
-      watchedFloorPlanMarkerValues,
-    });
     if (!selectedFloorPlanMarker) return;
 
     const nextPatch: Partial<FloorPlanMarker> = {
@@ -691,10 +640,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [selectedFloorPlanMarker, updateFloorPlanMarker, watchedFloorPlanMarkerValues]);
 
   useEffect(() => {
-    debugRightPanel("effect:sync-polygon-live", {
-      selectedPolygonId: selectedPolygon?.id ?? null,
-      watchedPolygonValues,
-    });
     if (!selectedPolygon) return;
     if (!hasOnlyFiniteNumbers([watchedPolygonValues.opacity, watchedPolygonValues.strokeWidth, watchedPolygonValues.glowOpacity])) return;
 
@@ -753,12 +698,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [checkpointHistory, scenes, selectedPolygon, updatePolygon, watchedPolygonValues]);
 
   useEffect(() => {
-    debugRightPanel("effect:sync-point-hotspot-live", {
-      selectedHotspotId: selectedHotspot?.id ?? null,
-      selectedHotspotType: selectedHotspot?.type ?? null,
-      watchedPointHotspotValues,
-      selectedPointHasOpenSceneAction,
-    });
     if (!selectedHotspot || selectedHotspot.type !== "point") return;
     if (
       !hasOnlyFiniteNumbers([
@@ -865,11 +804,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
   }, [checkpointHistory, scenes, selectedHotspot, selectedHotspotConnection, selectedPointHasOpenSceneAction, setHotspotDestinationCamera, updateHotspot, watchedPointHotspotValues]);
 
   useEffect(() => {
-    debugRightPanel("effect:sync-text-hotspot-live", {
-      selectedHotspotId: selectedHotspot?.id ?? null,
-      selectedHotspotType: selectedHotspot?.type ?? null,
-      watchedTextHotspotValues,
-    });
     if (!selectedHotspot || selectedHotspot.type !== "text") return;
     if (
       !hasOnlyFiniteNumbers([
@@ -1093,17 +1027,6 @@ export function RightPanel({ onHide }: { onHide?: () => void }) {
     !showTextCreator &&
     !isDrawingShape;
   const isFloorPlanScene = activeScene?.type === "aerialImage";
-
-  debugRightPanel("render-state", {
-    activeSceneId: activeScene?.id ?? null,
-    activeSceneType: activeScene?.type ?? null,
-    selectionType: selection.type,
-    selectionId: selection.id,
-    selectedPolygonId: selectedPolygon?.id ?? null,
-    selectedHotspotId: selectedHotspot?.id ?? null,
-    selectedFloorPlanMarkerId: selectedFloorPlanMarker?.id ?? null,
-    toolMode,
-  });
 
   return (
     <aside className="flex h-full min-h-0 flex-col gap-3 overflow-y-auto border-l border-white/8 bg-[linear-gradient(180deg,rgba(255,255,255,0.08),rgba(255,255,255,0.03))] p-3 backdrop-blur-2xl">

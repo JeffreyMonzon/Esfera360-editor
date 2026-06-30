@@ -346,7 +346,7 @@ export function ModalManager() {
     blocks: form.blocks ?? [],
     showCloseButton: true,
   });
-
+ 
   setCreating(false);
 }
 

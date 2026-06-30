@@ -9,18 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import type { PointHotspot } from "@/types/domain";
 import { yawPitchToNormalized, type PanoramaViewState } from "@/lib/panorama";
 
-const DEBUG_EDITOR_LOOP = true;
-
-function debugSceneViewer(label: string, payload?: Record<string, unknown>) {
-  if (!DEBUG_EDITOR_LOOP) return;
-  console.count(`[SceneViewer] ${label}`);
-  if (payload) {
-    console.debug(`[SceneViewer] ${label}`, payload);
-  }
-}
-
 export function SceneViewer() {
-  debugSceneViewer("render");
   const viewerWrapRef = useRef<HTMLDivElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panoramaFrameRef = useRef<HTMLDivElement | null>(null);
@@ -108,22 +97,8 @@ export function SceneViewer() {
   const localAssetsReady = useEditorStore((state) => state.localAssetsReady);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
-  debugSceneViewer("render-state", {
-    activeSceneId: activeScene?.id ?? null,
-    activeSceneType: activeScene?.type ?? null,
-    selectionType: selection.type,
-    selectionId: selection.id,
-    toolMode,
-    editorMode,
-    localAssetsReady,
-    floorPlanMarkerCount: floorPlanMarkers.length,
-  });
-
   // Preload all scene images into browser cache for instant transitions
   useEffect(() => {
-    debugSceneViewer("effect:preload-scenes", {
-      sceneCount: Object.keys(scenes).length,
-    });
     Object.values(scenes).forEach((scene) => {
       if (scene.imageUrl && !scene.imageUrl.startsWith("blob:")) {
         const img = new Image();
@@ -192,16 +167,10 @@ export function SceneViewer() {
   }, []);
 
   useEffect(() => {
-    debugSceneViewer("effect:sync-editor-mode-ref", {
-      editorMode,
-    });
     editorModeRef.current = editorMode;
   }, [editorMode]);
 
   useEffect(() => {
-    debugSceneViewer("effect:sync-tool-mode-ref", {
-      toolMode,
-    });
     toolModeRef.current = toolMode;
   }, [toolMode]);
 
@@ -218,13 +187,6 @@ export function SceneViewer() {
   };
 
   useEffect(() => {
-    debugSceneViewer("effect:mount-panorama-viewer", {
-      activeSceneId: activeScene?.id ?? null,
-      activeSceneType: activeScene?.type ?? null,
-      imageUrl: activeScene?.imageUrl ?? null,
-      autoRotate: activeScene?.autoRotate ?? null,
-      projectAutoRotate: project.autoRotate ?? null,
-    });
     if (!containerRef.current || !activeScene || activeScene.type !== "panorama360") return;
     if (!window.pannellum) return;
 
@@ -369,18 +331,6 @@ export function SceneViewer() {
   }, [activeScene?.id, activeScene?.imageUrl, activeScene?.type, activeScene?.autoRotate, project.autoRotate, getPanoramaViewState, selectHotspot, selectPolygon, setSceneCamera]);
 
   useEffect(() => {
-    debugSceneViewer("effect:sync-aerial-view", {
-      activeSceneId: activeScene?.id ?? null,
-      activeSceneType: activeScene?.type ?? null,
-      cameraPanX: activeScene?.camera.panX ?? null,
-      cameraPanY: activeScene?.camera.panY ?? null,
-      cameraFov: activeScene?.camera.fov ?? null,
-      toolMode,
-      editorMode,
-      draftSceneId: draftPolygon?.sceneId ?? null,
-      aerialWidth: aerialSize.width,
-      aerialHeight: aerialSize.height,
-    });
     if (!aerialFrameRef.current || !activeScene || activeScene.type !== "aerialImage") return;
 
     setAerialView({
@@ -527,7 +477,6 @@ export function SceneViewer() {
   };
 
   useEffect(() => {
-    debugSceneViewer("effect:fullscreen-listener");
     const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
     document.addEventListener("fullscreenchange", sync);
     return () => document.removeEventListener("fullscreenchange", sync);

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
+import { useShallow } from "zustand/react/shallow";
 import type {
   ActionConfig,
   CameraState,
@@ -26,16 +27,6 @@ import { inferSceneType } from "@/lib/scene-type";
 import { deleteSceneAsset, EDITOR_PERSIST_KEY, getSceneAsset, saveSceneAsset } from "@/lib/local-scene-storage";
 import type { CloudProjectPayload, PublishedTourPayload } from "@/lib/published-tour";
 import { nowIso, uid } from "@/lib/utils";
-
-const DEBUG_EDITOR_LOOP = true;
-
-function debugEditorStore(label: string, payload?: Record<string, unknown>) {
-  if (!DEBUG_EDITOR_LOOP) return;
-  console.count(`[EditorStore] ${label}`);
-  if (payload) {
-    console.debug(`[EditorStore] ${label}`, payload);
-  }
-}
 
 type ToolMode = "select" | "polygon" | "polyline" | "hotspot" | "text" | "marker";
 type PlaceableHotspot = PointHotspot | TextHotspot | ImageHotspot;
@@ -728,12 +719,6 @@ export const useEditorStore = create<EditorStore>()(
           project: { ...state.project, updatedAt: nowIso() },
         })),
       importProjectSnapshot: (payload) => {
-        debugEditorStore("action:importProjectSnapshot", {
-          sceneCount: Object.keys(payload.scenes).length,
-          polygonCount: Object.keys(payload.polygons).length,
-          hotspotCount: Object.keys(payload.hotspots).length,
-          floorPlanMarkerCount: Object.keys(payload.floorPlanMarkers ?? {}).length,
-        });
         const sanitized = sanitizePersistedState({
           project: payload.project,
           scenes: payload.scenes,
@@ -767,9 +752,6 @@ export const useEditorStore = create<EditorStore>()(
       },
       normalizeSceneTypes: () =>
         set((state) => {
-          debugEditorStore("action:normalizeSceneTypes", {
-            sceneCount: Object.keys(state.scenes).length,
-          });
           const nextScenes = Object.fromEntries(
             Object.entries(state.scenes).map(([sceneId, scene]) => [
               sceneId,
@@ -785,9 +767,6 @@ export const useEditorStore = create<EditorStore>()(
           };
         }),
       bootstrapSceneLibrary: async () => {
-        debugEditorStore("action:bootstrapSceneLibrary:start", {
-          sceneCount: Object.keys(get().scenes).length,
-        });
         set({ localAssetsReady: false });
         const localScenes = Object.entries(get().scenes).filter(([, scene]) => {
           if (!scene.localAssetId) return false;
@@ -800,7 +779,6 @@ export const useEditorStore = create<EditorStore>()(
         });
 
         if (!localScenes.length) {
-          debugEditorStore("action:bootstrapSceneLibrary:no-local-scenes");
           set({ localAssetsReady: true });
           return;
         }
@@ -823,15 +801,11 @@ export const useEditorStore = create<EditorStore>()(
         );
 
         if (!objectUrlCache.size) {
-          debugEditorStore("action:bootstrapSceneLibrary:no-restored-urls");
           set({ localAssetsReady: true });
           return;
         }
 
         set((state) => {
-          debugEditorStore("action:bootstrapSceneLibrary:apply-restored-urls", {
-            restoredCount: objectUrlCache.size,
-          });
           let changed = false;
           const nextScenes = { ...state.scenes };
 
@@ -928,12 +902,6 @@ export const useEditorStore = create<EditorStore>()(
 
       selectFloorPlanMarker: (markerId) =>
         set((state) => {
-          debugEditorStore("action:selectFloorPlanMarker", {
-            markerId,
-            activeSceneId: state.activeSceneId,
-            previousSelectionType: state.selection.type,
-            previousSelectionId: state.selection.id,
-          });
           return {
             selection: markerId ? { type: "floorPlanMarker", id: markerId } : { type: "scene", id: state.activeSceneId },
             toolMode: "select",
@@ -1108,21 +1076,12 @@ export const useEditorStore = create<EditorStore>()(
       },
 
       addFloorPlanMarker: (floorPlanSceneId, point) => {
-        debugEditorStore("action:addFloorPlanMarker:start", {
-          floorPlanSceneId,
-          point,
-        });
         const scene = get().scenes[floorPlanSceneId];
         if (!scene || scene.type !== "aerialImage") return null;
 
         pushHistory();
         const markerId = uid("fp-marker");
         const normalizedPoint = normalizePoint(point);
-        debugEditorStore("action:addFloorPlanMarker:commit", {
-          markerId,
-          floorPlanSceneId,
-          normalizedPoint,
-        });
         set((state) => ({
           floorPlanMarkers: {
             ...state.floorPlanMarkers,
@@ -1145,11 +1104,6 @@ export const useEditorStore = create<EditorStore>()(
 
       updateFloorPlanMarker: (markerId, patch, options) => {
         set((state) => {
-          debugEditorStore("action:updateFloorPlanMarker", {
-            markerId,
-            patch,
-            history: options?.history ?? null,
-          });
           const marker = state.floorPlanMarkers[markerId];
           if (!marker) return state;
 
@@ -1174,9 +1128,6 @@ export const useEditorStore = create<EditorStore>()(
             (marker.icon || "") === (nextIcon || "");
 
           if (unchanged) {
-            debugEditorStore("action:updateFloorPlanMarker:unchanged", {
-              markerId,
-            });
             return state;
           }
 
@@ -1219,10 +1170,6 @@ export const useEditorStore = create<EditorStore>()(
 
       moveFloorPlanMarker: (markerId, point) => {
         set((state) => {
-          debugEditorStore("action:moveFloorPlanMarker", {
-            markerId,
-            point,
-          });
           const marker = state.floorPlanMarkers[markerId];
           if (!marker) return state;
           const normalizedPoint = normalizePoint(point);
@@ -1240,15 +1187,8 @@ export const useEditorStore = create<EditorStore>()(
       },
 
       removeFloorPlanMarker: (markerId) => {
-        debugEditorStore("action:removeFloorPlanMarker:start", {
-          markerId,
-        });
         pushHistory();
         set((state) => {
-          debugEditorStore("action:removeFloorPlanMarker:commit", {
-            markerId,
-            selectedMarkerId: state.selection.type === "floorPlanMarker" ? state.selection.id : null,
-          });
           if (!state.floorPlanMarkers[markerId]) return state;
           const nextMarkers = { ...state.floorPlanMarkers };
           delete nextMarkers[markerId];
@@ -2224,12 +2164,14 @@ export function useActiveSceneHotspots() {
 }
 
 export function useActiveSceneFloorPlanMarkers() {
-  return useEditorStore((state) => {
-    if (!state.activeSceneId) return EMPTY_IDS;
-    return Object.values(state.floorPlanMarkers)
-      .filter((marker) => marker.floorPlanSceneId === state.activeSceneId)
-      .map((marker) => marker.id);
-  });
+  return useEditorStore(
+    useShallow((state) => {
+      if (!state.activeSceneId) return EMPTY_IDS;
+      return Object.values(state.floorPlanMarkers)
+        .filter((marker) => marker.floorPlanSceneId === state.activeSceneId)
+        .map((marker) => marker.id);
+    })
+  );
 }
 
 export function createEmptyAction(type: ActionConfig["type"]): ActionConfig {
