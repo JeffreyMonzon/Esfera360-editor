@@ -88,11 +88,6 @@ export function PublicTourViewer({
   }, [projectName]);
 
   const displayedScene = scenes[displayedSceneId] || orderedScenes[0] || null;
-  const initialPanoramaScene = useMemo(
-    () => panoramaScenes.find((scene) => scene.id === initialSceneId) || panoramaScenes[0] || null,
-    [initialSceneId, panoramaScenes]
-  );
-
   const scenePolygons = useMemo(
     () => (displayedScene ? displayedScene.polygonIds.map((id) => polygons[id]).filter(Boolean) : []),
     [displayedScene, polygons]
@@ -153,7 +148,7 @@ export function PublicTourViewer({
     bootTimerRefs.current = [];
 
     const bootstrap = async () => {
-      const heroScene = scenes[initialSceneId] || initialPanoramaScene || orderedScenes[0];
+      const heroScene = scenes[initialSceneId] || orderedScenes[0];
       if (!heroScene) {
         setIsBooting(false);
         return;
@@ -190,7 +185,7 @@ export function PublicTourViewer({
       bootTimerRefs.current.forEach((timer) => window.clearTimeout(timer));
       bootTimerRefs.current = [];
     };
-  }, [initialPanoramaScene, initialSceneId, orderedScenes, scenes, warmSceneById]);
+  }, [initialSceneId, orderedScenes, scenes, warmSceneById]);
 
   useEffect(() => {
     if (isBooting) return;
@@ -296,12 +291,10 @@ export function PublicTourViewer({
 
   useEffect(() => {
     if (isBooting || !window.pannellum || !containerRef.current || pannellumViewerRef.current) return;
-    const bootstrapScene =
-      (displayedScene?.type === "panorama360" ? displayedScene : null) || initialPanoramaScene;
-    if (!bootstrapScene) return;
+    if (!displayedScene || displayedScene.type !== "panorama360") return;
 
     const container = containerRef.current;
-    const bootstrapCamera = getSceneCamera(bootstrapScene);
+    const bootstrapCamera = getSceneCamera(displayedScene);
     const globalAutoRotate = project?.autoRotate || 0;
 
     const pannellumScenes = Object.fromEntries(
@@ -337,8 +330,8 @@ export function PublicTourViewer({
 
     const viewer = window.pannellum.viewer(container, {
       type: "equirectangular",
-      panorama: bootstrapScene.imageUrl,
-      preview: bootstrapScene.thumbnailUrl || undefined,
+      panorama: displayedScene.imageUrl,
+      preview: displayedScene.thumbnailUrl || undefined,
       autoLoad: true,
       showControls: false,
       compass: false,
@@ -354,7 +347,7 @@ export function PublicTourViewer({
       autoRotate: globalAutoRotate || undefined,
       autoRotateInactivityDelay: globalAutoRotate ? 3000 : undefined,
       default: {
-        firstScene: bootstrapScene.id,
+        firstScene: displayedScene.id,
         autoLoad: true,
         showControls: false,
         compass: false,
@@ -399,7 +392,7 @@ export function PublicTourViewer({
       }
       container.innerHTML = "";
     };
-  }, [displayedScene, getSceneCamera, initialPanoramaScene, isBooting, panoramaScenes, project?.autoRotate]);
+  }, [displayedScene, getSceneCamera, isBooting, panoramaScenes, project?.autoRotate]);
 
   const requestSceneChange = useCallback(
     async (sceneId: string, camera?: Partial<CameraState>) => {
@@ -568,9 +561,9 @@ export function PublicTourViewer({
       if (!marker.targetSceneId || !scenes[marker.targetSceneId] || scenes[marker.targetSceneId].type !== "panorama360") {
         return;
       }
-      void requestSceneChange(marker.targetSceneId);
+      openSceneFromTarget(marker.targetSceneId);
     },
-    [requestSceneChange, scenes]
+    [openSceneFromTarget, scenes]
   );
 
   const showNavBar = project?.showNavBar !== false && panoramaScenes.length > 1;

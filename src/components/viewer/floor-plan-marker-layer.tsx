@@ -93,6 +93,10 @@ export function FloorPlanMarkerLayer({
             }}
             onPointerDown={(event) => {
               stopEvent(event);
+              if (editorMode === "preview") {
+                onActivateMarker?.(marker);
+                return;
+              }
               if (editorMode === "edit") {
                 onSelectMarker?.(marker.id);
                 onCheckpointHistory?.();
@@ -101,10 +105,6 @@ export function FloorPlanMarkerLayer({
             }}
             onClick={(event) => {
               stopEvent(event);
-              if (editorMode === "preview") {
-                onActivateMarker?.(marker);
-                return;
-              }
               if (editorMode === "edit" && toolMode !== "marker") {
                 onSelectMarker?.(marker.id);
               }
